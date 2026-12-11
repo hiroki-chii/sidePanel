@@ -1,6 +1,7 @@
 'use strict';
 let config = PresenterCore.normalize(), saveQueue = Promise.resolve(), statusTimer;
 const fields = {
+  cursor: [['color', 'カーソルの色', 'color'], ['borderColor', '枠線の色', 'color'], ['size', 'カーソルの大きさ', 20, 64, 2, 'px']],
   spotlight: [['radius', '光の半径', 30, 400, 5, 'px'], ['opacity', '背景の暗さ', .1, .95, .05, '%']],
   area: [['opacity', '背景の暗さ', .1, .95, .05, '%'], ['borderColor', '枠線の色', 'color'], ['borderWidth', '枠線の太さ', 0, 10, 1, 'px']],
   laser: [['color', 'レーザーの色', 'color'], ['radius', '光の半径', 2, 20, 1, 'px'], ['trailLength', '軌跡の長さ', 4, 60, 1, '']],
@@ -22,6 +23,36 @@ for (const [section, specs] of Object.entries(fields)) {
 for (const [action, title] of Object.entries(PresenterCore.labels)) {
   const row = document.createElement('label'); row.className = 'shortcut-row'; row.innerHTML = `<span>${title}</span><span class="shortcut-select"><span class="pill">Ctrl + Shift</span><select data-field="shortcuts.${action}" aria-label="${title}のキー">${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(k => `<option value="${k}">${k}</option>`).join('')}</select></span>`; document.querySelector('#shortcuts').append(row);
 }
+// スタイル選択ボタンとカラープリセットを生成する
+const styleGrid = document.querySelector('#cursor-style-grid');
+for (const item of PresenterCore.cursorStyles) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'cursor-style-btn';
+  button.dataset.cursorStyle = item.id;
+  button.setAttribute('aria-pressed', 'false');
+  button.innerHTML = `<img class="cursor-style-thumb" alt=""><span class="cursor-style-name">${item.label}</span>`;
+  button.addEventListener('click', () => save(c => { c.cursor.style = item.id; }));
+  styleGrid.append(button);
+}
+const colorPresets = document.querySelector('#cursor-color-presets');
+for (const preset of PresenterCore.cursorPresets) {
+  const swatch = document.createElement('button');
+  swatch.type = 'button';
+  swatch.className = 'color-swatch';
+  swatch.dataset.presetColor = preset.color;
+  swatch.dataset.presetBorder = preset.borderColor;
+  swatch.title = preset.label;
+  swatch.setAttribute('aria-label', `${preset.label}に設定`);
+  swatch.setAttribute('aria-pressed', 'false');
+  swatch.style.setProperty('--swatch-color', preset.color);
+  swatch.style.setProperty('--swatch-border', preset.borderColor);
+  swatch.addEventListener('click', () => save(c => { c.cursor.color = preset.color; c.cursor.borderColor = preset.borderColor; }));
+  colorPresets.append(swatch);
+}
+const cursorPreviewStyle = document.createElement('style');
+cursorPreviewStyle.id = 'cursor-preview-style';
+document.head.append(cursorPreviewStyle);
 function reportError(text) { const message = document.querySelector('#settings-message'); message.textContent = text; message.hidden = !text; }
 function render() {
   applyTheme(uiTheme);
@@ -33,6 +64,25 @@ function render() {
     if (output) { const value = config[section][key], unit = output.dataset.unit; output.value = unit === '%' ? `${Math.round(value * 100)}%` : unit === '×' ? `${value.toFixed(1)}×` : `${value}${unit ? ' ' + unit : ''}`; node.setAttribute('aria-valuetext', output.value); }
   }
   for (const button of document.querySelectorAll('[data-setting]')) { const [section, key] = button.dataset.setting.split('.'); button.setAttribute('aria-checked', String(config[section][key])); }
+  // カーソルスタイル選択・プリセット・ライブプレビューを更新する
+  for (const button of document.querySelectorAll('[data-cursor-style]')) {
+    const styleId = button.dataset.cursorStyle;
+    button.setAttribute('aria-pressed', String(config.cursor.style === styleId));
+    const thumb = button.querySelector('.cursor-style-thumb');
+    if (thumb) thumb.src = PresenterCore.buildCursorSvg({ ...config.cursor, style: styleId, size: 28 }, 'default').dataUri;
+  }
+  for (const swatch of document.querySelectorAll('.color-swatch')) {
+    const matched = swatch.dataset.presetColor.toLowerCase() === config.cursor.color.toLowerCase() &&
+      swatch.dataset.presetBorder.toLowerCase() === config.cursor.borderColor.toLowerCase();
+    swatch.setAttribute('aria-pressed', String(matched));
+  }
+  const previewSvg = PresenterCore.buildCursorSvg(config.cursor, 'default');
+  for (const img of document.querySelectorAll('[data-cursor-preview-icon]')) {
+    img.src = previewSvg.dataUri;
+    img.width = previewSvg.size;
+    img.height = previewSvg.size;
+  }
+  cursorPreviewStyle.textContent = PresenterCore.buildCursorCss(config.cursor, '#cursor-preview-stage');
 }
 function save(change) {
   document.querySelector('#save-status').textContent = '保存中…';
@@ -41,7 +91,7 @@ function save(change) {
     change(next); config = PresenterCore.normalize(next);
     await chrome.storage.local.set({ config }); reportError(''); render();
     document.querySelector('#save-status').textContent = '保存しました'; clearTimeout(statusTimer); statusTimer = setTimeout(() => { document.querySelector('#save-status').textContent = '設定は自動保存されます'; }, 1800);
-  }).catch(error => { reportError(error.message); document.querySelector('#save-status').textContent = '保存できませんでした'; render(); });
+  }).catch(() => { reportError('設定を保存できませんでした。時間をおいて再度お試しください。'); document.querySelector('#save-status').textContent = '保存できませんでした'; render(); });
   return saveQueue;
 }
 document.querySelectorAll('[data-field]').forEach(node => node.addEventListener('input', () => {
@@ -52,7 +102,7 @@ document.querySelectorAll('[data-field]').forEach(node => node.addEventListener(
 document.querySelectorAll('[data-setting]').forEach(node => node.addEventListener('click', () => { const [section, key] = node.dataset.setting.split('.'); save(c => { c[section][key] = !c[section][key]; }); }));
 document.querySelector('#theme').addEventListener('change', async event => {
   try { await chrome.storage.local.set({ theme: event.target.value }); reportError(''); }
-  catch (error) { reportError(error.message); applyTheme(uiTheme); }
+  catch { reportError('表示テーマを保存できませんでした。時間をおいて再度お試しください。'); applyTheme(uiTheme); }
 });
 document.querySelector('#power').addEventListener('click', () => save(c => { c.enabled = !c.enabled; }));
 document.querySelector('#chrome-shortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));

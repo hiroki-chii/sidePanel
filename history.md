@@ -202,3 +202,41 @@
   - **テスト・検証 (`tests/youtube-layout.test.cjs`)**:
     - 初期ON/OFF、ON/OFFトグル切り替え、SPA遷移時の重複防止、CSS波括弧整合性、`is-two-columns_` 除去を検証する4件のテストを追加。
     - `node --check content-youtube.js` および `node --test tests/*.test.cjs` を実行し、全29件のテストがパスすることを確認。
+
+
+
+## 2026-12-11 12:09:49
+- **内容**: カーソル色変更機能の GitHub Issue 起票可否・環境調査および要件確認
+- **詳細**:
+  - リモートリポジトリ（`https://github.com/hiroki-chii/sidePanel`）とローカル環境を確認し、`gh` CLI および GitHub 連携プラグイン／MCP が未導入であることを把握。
+  - 内蔵ブラウザ操作による直接起票、またはプリフィル付き Issue 作成リンク／下書き提示で対応可能である旨を整理。
+  - 既存の `presenter/core.js` に実装済みの色設定（エリア枠線・レーザー・クリック波紋・手書きペン）を確認し、今回追加する「カーソル色変更」の対象範囲をユーザーへ確認。
+
+
+
+## 2026-12-11 12:15:31
+- **内容**: マウスカーソル色・スタイル変更機能の GitHub Issue 下書き作成および起票試行（GitHub 未ログインのため待機）
+- **詳細**:
+  - ユーザー要望（Chrome ブラウザ内のマウスカーソル色・スタイル変更）に基づき、タイトル `feat: Chromeブラウザ内のマウスカーソルの色・スタイル変更機能の追加` として要件・技術方針（動的 SVG Data URI による CSS `cursor` 注入候補）・想定対象ファイル・受け入れ条件を含む Issue 下書きを作成。
+  - 内蔵ブラウザから `https://github.com/hiroki-chii/sidePanel/issues/new` へアクセスしたところ、GitHub 未ログインのためログイン画面（`github.com/login`）へリダイレクトされた。
+  - ユーザーへブラウザ上でのログイン完了後に続行指示をもらうよう案内し、手動起票用にも Issue 下書きを提示。ブラウザサブエージェントは再開のため待機状態を維持。
+
+
+
+## 2026-12-11 12:22:46
+- **内容**: GitHub Issue `#1` の自動起票およびマウスカーソルの色・スタイル変更機能の実装
+- **詳細**:
+  - **GitHub Issue 起票**: ログイン済みブラウザ上で `https://github.com/hiroki-chii/sidePanel/issues/1`（タイトル: `feat: Chromeブラウザ内のマウスカーソルの色・スタイル変更機能の追加`）を作成。
+  - **コアモデル・SVG/CSS生成 (`presenter/core.js`)**:
+    - `defaults.cursor`（`enabled: false`, `style: 'arrow'`, `color: '#0b57d0'`, `borderColor: '#ffffff'`, `size: 32`）および `limits['cursor.size']`（20〜64px）、5種のスタイル定義（`cursorStyles`: 標準矢印・リング付き・ドット・クロスヘア・ネオン矢印）、8色のプリセット（`cursorPresets`）を追加し、`normalize()` でのバリデーション・整数化を実装。
+    - `buildCursorSvg()`（`default` / `pointer` / `text` の3バリアント対応とホットスポット計算）および `buildCursorCss()`（ページ全体注入用およびプレビュースコープ用の動的 SVG Data URI CSS 生成）を追加。
+  - **ページ注入・即時同期 (`presenter/content.js`)**:
+    - `syncCustomCursor()` と `<style id="presenter-custom-cursor-style">` 注入処理を追加し、トップフレーム・サブフレーム双方でプレゼンカーソル全体の電源（`config.enabled`）が OFF でも単独で適用・即時更新・完全解除できるように実装。
+  - **設定UI・プレビュー・操作パネル (`presenter/options.html`, `presenter/options.js`, `presenter/popup.html`, `presenter/popup.js`, `presenter/ui.css`)**:
+    - 詳細設定にライト／ダーク両背景のライブプレビュー（通常・リンク/ボタン・テキスト入力ホバー対応）、スタイル選択グリッド、カラープリセット、カーソル色・枠線色・サイズ調整、ガイド追記を追加。
+    - 操作パネル（`popup.html` / `popup.js`）に電源非依存の ON/OFF トグル、スタイル選択、カラープリセット・自由色ピッカーを追加し、UI上のエラーメッセージもユーザー向け日本語に整理。
+    - `theme.css` 準拠のライト／ダーク／システムテーマ対応およびレスポンシブスタイルを `presenter/ui.css` に追加。
+  - **案内テキスト更新 (`sidepanel.html`, `README.md`)**: ツールタブの説明文および README のプレゼンカーソル説明にカスタムカーソル機能を追記。
+  - **テスト・検証 (`tests/presenter-cursor.test.cjs`)**:
+    - 正規化・SVG生成・CSS生成・トップ/サブフレーム注入/解除・CSS波括弧整合性の5件のユニットテストを追加。
+    - `node --check`（`core.js`, `content.js`, `options.js`, `popup.js`, `ui.js`, `background.js`）および `node --test tests/*.test.cjs` を実行し、既存29件＋新規5件の全34件がパスすることを確認。

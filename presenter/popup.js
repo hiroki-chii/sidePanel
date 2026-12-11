@@ -3,7 +3,37 @@ let config = PresenterCore.normalize(), current = null, unavailable = false, bus
 let windowId, tabId, statusPort, revision = 0;
 const modeFor = { toggleSpotlight: 'spotlight', toggleAreaSpotlight: 'area', toggleLaser: 'laser', togglePen: 'pen', toggleZoom: 'zoom' };
 const message = document.querySelector('#message'), status = document.querySelector('#status'), power = document.querySelector('#power');
+const cursorStyleSelect = document.querySelector('#popup-cursor-style');
+const cursorPresetsContainer = document.querySelector('#popup-cursor-presets');
+const cursorColorInput = document.querySelector('#popup-cursor-color');
 function notify(text, error = false) { message.textContent = text; message.hidden = !text; message.classList.toggle('error', error); }
+function toFriendlyError(error, fallback) {
+  const msg = error?.message || '';
+  return /[\u3040-\u30ff\u4e00-\u9faf]/.test(msg) ? msg : fallback;
+}
+for (const item of PresenterCore.cursorStyles) {
+  const option = document.createElement('option');
+  option.value = item.id;
+  option.textContent = item.label;
+  cursorStyleSelect.append(option);
+}
+for (const preset of PresenterCore.cursorPresets) {
+  const swatch = document.createElement('button');
+  swatch.type = 'button';
+  swatch.className = 'color-swatch';
+  swatch.dataset.presetColor = preset.color;
+  swatch.dataset.presetBorder = preset.borderColor;
+  swatch.title = preset.label;
+  swatch.setAttribute('aria-label', `${preset.label}に設定`);
+  swatch.setAttribute('aria-pressed', 'false');
+  swatch.style.setProperty('--swatch-color', preset.color);
+  swatch.style.setProperty('--swatch-border', preset.borderColor);
+  swatch.addEventListener('click', async () => {
+    try { await updateConfig(c => { c.cursor.color = preset.color; c.cursor.borderColor = preset.borderColor; }); }
+    catch (e) { notify(toFriendlyError(e, 'カーソル色を変更できませんでした。'), true); }
+  });
+  cursorPresetsContainer.append(swatch);
+}
 function render() {
   power.setAttribute('aria-pressed', String(config.enabled)); power.setAttribute('aria-label', config.enabled ? '全機能をOFF' : '機能を有効にする'); power.title = power.getAttribute('aria-label');
   status.textContent = unavailable ? '利用できません' : config.enabled ? '使用可能' : 'すべてOFF'; status.classList.toggle('off', unavailable || !config.enabled);
@@ -16,7 +46,19 @@ function render() {
     }
   }
   for (const button of document.querySelectorAll('[data-setting]')) {
-    const [section, key] = button.dataset.setting.split('.'); button.setAttribute('aria-checked', String(config[section][key])); button.disabled = !config.enabled || busy;
+    const [section, key] = button.dataset.setting.split('.');
+    button.setAttribute('aria-checked', String(config[section][key]));
+    button.disabled = button.dataset.independent === 'true' ? busy : (!config.enabled || busy);
+  }
+  cursorStyleSelect.value = config.cursor.style;
+  cursorStyleSelect.disabled = busy;
+  cursorColorInput.value = config.cursor.color;
+  cursorColorInput.disabled = busy;
+  for (const swatch of cursorPresetsContainer.querySelectorAll('.color-swatch')) {
+    const matched = swatch.dataset.presetColor.toLowerCase() === config.cursor.color.toLowerCase() &&
+      swatch.dataset.presetBorder.toLowerCase() === config.cursor.borderColor.toLowerCase();
+    swatch.setAttribute('aria-pressed', String(matched));
+    swatch.disabled = busy;
   }
 }
 async function updateConfig(change) {
@@ -24,10 +66,18 @@ async function updateConfig(change) {
   const saved = await chrome.storage.local.get('config'); config = PresenterCore.normalize(saved.config); change(config); config = PresenterCore.normalize(config); await chrome.storage.local.set({ config }); render();
 }
 document.querySelector('#open-settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
-power.addEventListener('click', async () => { try { await updateConfig(c => { c.enabled = !c.enabled; }); if (!config.enabled) current = null; await refresh(); } catch (e) { notify(e.message, true); } });
+power.addEventListener('click', async () => { try { await updateConfig(c => { c.enabled = !c.enabled; }); if (!config.enabled) current = null; await refresh(); } catch (e) { notify(toFriendlyError(e, '設定を切り替えられませんでした。'), true); } });
 document.querySelectorAll('[data-setting]').forEach(button => button.addEventListener('click', async () => {
-  const [section, key] = button.dataset.setting.split('.'); try { await updateConfig(c => { c[section][key] = !c[section][key]; }); } catch (e) { notify(e.message, true); }
+  const [section, key] = button.dataset.setting.split('.'); try { await updateConfig(c => { c[section][key] = !c[section][key]; }); } catch (e) { notify(toFriendlyError(e, '設定を更新できませんでした。'), true); }
 }));
+cursorStyleSelect.addEventListener('change', async () => {
+  try { await updateConfig(c => { c.cursor.style = cursorStyleSelect.value; }); }
+  catch (e) { notify(toFriendlyError(e, 'カーソルスタイルを変更できませんでした。'), true); }
+});
+cursorColorInput.addEventListener('input', async () => {
+  try { await updateConfig(c => { c.cursor.color = cursorColorInput.value; }); }
+  catch (e) { notify(toFriendlyError(e, 'カーソル色を変更できませんでした。'), true); }
+});
 document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', async () => {
   const request = revision;
   busy = true; render();

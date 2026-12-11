@@ -3,8 +3,24 @@
   if (globalThis.__presenterCursorLoaded) return;
   globalThis.__presenterCursorLoaded = true;
   const C = PresenterCore;
+  const CUSTOM_CURSOR_STYLE_ID = 'presenter-custom-cursor-style';
   let config = C.normalize(), disposed = false;
   const isTop = window === window.top;
+  // カスタムカーソル用スタイルシートをドキュメントへ同期・解除する
+  function syncCustomCursor(nextConfig) {
+    const css = C.buildCursorCss(nextConfig?.cursor);
+    let styleEl = document.getElementById(CUSTOM_CURSOR_STYLE_ID);
+    if (!css) {
+      if (styleEl) styleEl.remove();
+      return;
+    }
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = CUSTOM_CURSOR_STYLE_ID;
+    }
+    if (styleEl.textContent !== css) styleEl.textContent = css;
+    if (!styleEl.isConnected) (document.head || document.documentElement)?.append(styleEl);
+  }
   // WindowProxy indices identify the embedding element without reading a foreign DOM.
   function relay(input) {
     const path = [];
@@ -51,8 +67,8 @@
       if (config.enabled && action) { event.preventDefault(); event.stopImmediatePropagation(); }
       chrome.runtime.sendMessage({ type: 'PC_FRAME_KEY', action: config.enabled ? action : null, escape: event.key === 'Escape', label: keyLabel(event) }).catch(() => {});
     }, true);
-    chrome.storage.local.get('config').then(result => { config = C.normalize(result.config); });
-    chrome.storage.onChanged.addListener(changes => { if (changes.config) config = C.normalize(changes.config.newValue); });
+    chrome.storage.local.get('config').then(result => { config = C.normalize(result.config); syncCustomCursor(config); });
+    chrome.storage.onChanged.addListener(changes => { if (changes.config) { config = C.normalize(changes.config.newValue); syncCustomCursor(config); } });
     return;
   }
 
@@ -205,6 +221,7 @@
   function setConfig(value) {
     const wasEnabled = config.enabled;
     config = C.normalize(value);
+    syncCustomCursor(config);
     if (config.enabled && !wasEnabled) {
       (document.fullscreenElement || document.documentElement).append(host);
       resize();
