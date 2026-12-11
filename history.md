@@ -166,3 +166,22 @@
     - `background.js`: `onInstalled` 時に開いている対象AIタブへ `content-ai.js` を自動再注入する処理を追加。
     - `tests/ai-enter-guard.test.cjs`: ChatGPT / Gemini / DeepSeek / Perplexity / Grok / Claude の各挙動を検証するユニットテストを追加。
   - **検証**: `node --check` および `node --test tests/*.test.cjs` を実行し、全25件のテストがパスすることを確認。
+
+
+
+## 2026-12-11 11:25:33
+- **内容**: Gemini ウェブアプリ準拠のミニマル・フラットデザインへの簡素化
+- **詳細**:
+  - **カラーシステム刷新 (`theme.css`)**:
+    - 従来の紫系アクセント（`#6c63ff`）と発光グローを廃止し、Gemini ウェブアプリ風のライト（キャンバス `#ffffff` / サーフェス `#f0f4f9` / アクセント `#0b57d0` / アクティブピル `#d3e3fd`）・ダーク（キャンバス `#131314` / サーフェス `#1e1f20` / アクセント `#a8c7fa` / アクティブピル `#004a77`）パレットへ統一。
+    - `--on-accent`, `--accent-container`, `--on-accent-container`, `--on-danger`, `--radius-xl`, `--radius-pill` を追加し、ライト・ダーク・システム（OS連動）の4ブロックすべてで一貫したトークン定義を実施。
+  - **マークアップ整理 (`sidepanel.html`)**:
+    - `#addressBarContainer` および `#summaryPanel` 内のインライン `style` 属性をすべて撤去し、セマンティッククラス（`.summary-layout`, `.summary-actions`, `.action-btn-primary` / `-secondary` / `-ghost`, `.summary-toolbar`, `.summary-status`, `.summary-editor`, `.summary-preview`）へ移行。
+    - `#toolsPanel` の各カテゴリ配下の設定項目を `.tool-section-group` でグループ化。
+  - **サイドパネルUI簡素化 (`sidepanel.css`)**:
+    - ヘッダー下線や分割パネルの箱枠線・背景囲い、破線ボタン、ネオンフォーカスグロー、左アクセント線（`border-left`）を廃止し、面差と余白・ピル型ハイライト中心の構成へ整理。
+    - タブ行のピン留め／閉じるボタンおよびブックマーク削除ボタンをホバー／フォーカス／アクティブ／ピン留め時のみ表示し、一覧の視覚ノイズを削減（`mode-compact` 時は維持）。
+    - 設定画面をカテゴリ単位のフラットサーフェス（枠線なし）＋薄い区切り線に簡素化し、トグル・トースト・モーダル・コンテキストメニューも統一。
+  - **プレゼンカーソルUI統一 (`presenter/ui.css`)**:
+    - `theme.css` の新トークンへ追従し、カード・ボタン・スイッチの枠線と過剰な影・`box-shadow` 枠線を削減。ダークモードでも高コントラストを保つよう `var(--on-accent)` / `var(--on-accent-container)` へ置き換え。
+  - **検証**: `node --check sidepanel.js`、`node --test tests/*.test.cjs`（全25件パス）、および `sidepanel.html` の全必要ID・インラインスタイルゼロ・CSS変数整合性・波括弧整合性を確認。

@@ -90,7 +90,7 @@
   </header>
 
   <!-- アドレスバー -->
-  <div class="address-bar" id="addressBarContainer" style="position: relative;">
+  <div class="address-bar" id="addressBarContainer">
     <svg class="address-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
       <circle cx="12" cy="12" r="10" />
       <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
@@ -153,105 +153,115 @@
     <section id="toolsPanel" class="panel">
       <div class="tool-section">
         <h3 class="tool-section-title">YouTube</h3>
-        <div class="setting-item">
-          <div class="setting-info">
-            <div class="setting-title">YouTube ミニプレイヤー</div>
-            <div class="setting-desc">スクロール時にフローティング再生します（ドラッグ移動・音量・速度対応）</div>
+        <div class="tool-section-group">
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">YouTube ミニプレイヤー</div>
+              <div class="setting-desc">スクロール時にフローティング再生します（ドラッグ移動・音量・速度対応）</div>
+            </div>
+            <div class="setting-controls">
+              <label class="toggle-switch">
+                <input type="checkbox" id="toggleMiniPlayer">
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
           </div>
-          <div class="setting-controls">
+
+          <div class="setting-item setting-item-sub" id="miniPlayerOnlyPlayingItem">
+            <div class="setting-info">
+              <div class="setting-title">再生中のみ起動</div>
+              <div class="setting-desc">一時停止中はスクロールしても自動表示しません</div>
+            </div>
             <label class="toggle-switch">
-              <input type="checkbox" id="toggleMiniPlayer">
+              <input type="checkbox" id="toggleMiniPlayerOnlyPlaying">
               <span class="toggle-slider"></span>
             </label>
           </div>
-        </div>
 
-        <div class="setting-item setting-item-sub" id="miniPlayerOnlyPlayingItem">
-          <div class="setting-info">
-            <div class="setting-title">再生中のみ起動</div>
-            <div class="setting-desc">一時停止中はスクロールしても自動表示しません</div>
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">YouTube 横全画面表示</div>
+              <div class="setting-desc">右サイドバーを動画の下に配置します</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="toggleYtSidebarBreakpoint">
+              <span class="toggle-slider"></span>
+            </label>
           </div>
-          <label class="toggle-switch">
-            <input type="checkbox" id="toggleMiniPlayerOnlyPlaying">
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
 
-        <div class="setting-item">
-          <div class="setting-info">
-            <div class="setting-title">YouTube 横全画面表示</div>
-            <div class="setting-desc">右サイドバーを動画の下に配置します</div>
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">YouTube Shorts 自動送り</div>
+              <div class="setting-desc">ショート動画終了時に自動で次へ進みます</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="toggleYtShortsAutoScroll">
+              <span class="toggle-slider"></span>
+            </label>
           </div>
-          <label class="toggle-switch">
-            <input type="checkbox" id="toggleYtSidebarBreakpoint">
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-
-        <div class="setting-item">
-          <div class="setting-info">
-            <div class="setting-title">YouTube Shorts 自動送り</div>
-            <div class="setting-desc">ショート動画終了時に自動で次へ進みます</div>
-          </div>
-          <label class="toggle-switch">
-            <input type="checkbox" id="toggleYtShortsAutoScroll">
-            <span class="toggle-slider"></span>
-          </label>
         </div>
       </div>
 
       <div class="tool-section">
         <h3 class="tool-section-title">X (Twitter)</h3>
-        <div class="setting-item">
-          <div class="setting-info">
-            <div class="setting-title">X (Twitter) 右サイドバー非表示</div>
-            <div class="setting-desc">おすすめトレンド等を隠して本文幅を広げます（サイドパネル表示中のみ有効）</div>
+        <div class="tool-section-group">
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">X (Twitter) 右サイドバー非表示</div>
+              <div class="setting-desc">おすすめトレンド等を隠して本文幅を広げます（サイドパネル表示中のみ有効）</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="toggleXSidebar">
+              <span class="toggle-slider"></span>
+            </label>
           </div>
-          <label class="toggle-switch">
-            <input type="checkbox" id="toggleXSidebar">
-            <span class="toggle-slider"></span>
-          </label>
         </div>
       </div>
 
       <div class="tool-section">
         <h3 class="tool-section-title">AIチャット</h3>
-        <div class="setting-item">
-          <div class="setting-info">
-            <div class="setting-title">AIチャット誤送信防止</div>
-            <div class="setting-desc">Enterで改行、Ctrl+Enterで送信（ChatGPT / Claude / Gemini 等14サイト対応）</div>
+        <div class="tool-section-group">
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">AIチャット誤送信防止</div>
+              <div class="setting-desc">Enterで改行、Ctrl+Enterで送信（ChatGPT / Claude / Gemini 等14サイト対応）</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="toggleAiEnterGuard">
+              <span class="toggle-slider"></span>
+            </label>
           </div>
-          <label class="toggle-switch">
-            <input type="checkbox" id="toggleAiEnterGuard">
-            <span class="toggle-slider"></span>
-          </label>
         </div>
       </div>
 
       <div class="tool-section">
         <h3 class="tool-section-title">検索・アドレスバー</h3>
-        <div class="setting-item">
-          <div class="setting-info">
-            <label for="externalSearchSuggestions" class="setting-title">Google の検索候補</label>
-            <div class="setting-desc">オンにすると、空白で区切った複数の検索語を入力中に Google へ送信します。URL は対象外です。</div>
+        <div class="tool-section-group">
+          <div class="setting-item">
+            <div class="setting-info">
+              <label for="externalSearchSuggestions" class="setting-title">Google の検索候補</label>
+              <div class="setting-desc">オンにすると、空白で区切った複数の検索語を入力中に Google へ送信します。URL は対象外です。</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="externalSearchSuggestions">
+              <span class="toggle-slider"></span>
+            </label>
           </div>
-          <label class="toggle-switch">
-            <input type="checkbox" id="externalSearchSuggestions">
-            <span class="toggle-slider"></span>
-          </label>
         </div>
       </div>
 
       <div class="tool-section">
         <h3 class="tool-section-title">プレゼンカーソル</h3>
-        <div class="setting-item">
-          <div class="setting-info">
-            <div class="setting-title">プレゼンカーソル操作・詳細設定</div>
-            <div class="setting-desc">スポットライト、レーザー、手書きペン、ズームをWebページ上で使用します</div>
-          </div>
-          <div class="setting-controls">
-            <button type="button" id="openPresenterFromTools" class="tool-action-btn">操作パネル</button>
-            <button type="button" id="openPresenterOptionsBtn" class="tool-action-btn secondary">詳細設定</button>
+        <div class="tool-section-group">
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">プレゼンカーソル操作・詳細設定</div>
+              <div class="setting-desc">スポットライト、レーザー、手書きペン、ズームをWebページ上で使用します</div>
+            </div>
+            <div class="setting-controls">
+              <button type="button" id="openPresenterFromTools" class="tool-action-btn">操作パネル</button>
+              <button type="button" id="openPresenterOptionsBtn" class="tool-action-btn secondary">詳細設定</button>
+            </div>
           </div>
         </div>
       </div>
@@ -262,11 +272,9 @@
 
     <!-- ページテキスト取得パネル -->
     <section id="summaryPanel" class="panel">
-      <div
-        style="display: flex; flex-direction: column; gap: 10px; padding: 12px; height: 100%; box-sizing: border-box;">
-        <div style="display: flex; gap: 8px;">
-          <button id="copyMdBtn" class="action-btn" title="ページ内容をMarkdown形式で取得"
-            style="flex: 1; background-color: var(--accent); color: white; border-style: solid; border-color: var(--accent);">
+      <div class="summary-layout">
+        <div class="summary-actions">
+          <button id="copyMdBtn" class="action-btn action-btn-primary" title="ページ内容をMarkdown形式で取得">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
               <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
@@ -276,8 +284,7 @@
             </svg>
             <span>MD形式で取得</span>
           </button>
-          <button id="copyHtmlBtn" class="action-btn" title="ページ内容をHTML形式で取得"
-            style="flex: 1; background-color: var(--bg-secondary); color: var(--text-primary); border-style: solid; border-color: var(--border);">
+          <button id="copyHtmlBtn" class="action-btn action-btn-secondary" title="ページ内容をHTML形式で取得">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M16 18l6-6-6-6M8 6l-6 6 6 6" />
             </svg>
@@ -295,23 +302,18 @@
 
         <div id="summaryNotice" class="summary-notice hidden"></div>
 
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px;">
-          <div id="summaryStatus" style="font-size: 12px; color: var(--text-muted); display: none; font-weight: 500;">
-            処理中...</div>
-          <div style="display: flex; gap: 8px; align-items: center; margin-left: auto;">
-            <button id="copySummaryBtn" class="action-btn"
-              style="padding: 4px 8px; font-size: 11px; display: flex; align-items: center; gap: 4px; flex: none;">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                style="width: 14px; height: 14px;">
+        <div class="summary-toolbar">
+          <div id="summaryStatus" class="summary-status">処理中...</div>
+          <div class="summary-toolbar-actions">
+            <button id="copySummaryBtn" class="action-btn action-btn-ghost">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="9" y="9" width="13" height="13" rx="2" />
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
               </svg>
               <span>コピー</span>
             </button>
-            <button id="clearSummaryBtn" class="action-btn"
-              style="padding: 4px 8px; font-size: 11px; display: flex; align-items: center; gap: 4px; flex: none;">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                style="width: 14px; height: 14px;">
+            <button id="clearSummaryBtn" class="action-btn action-btn-ghost">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path
                   d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6" />
               </svg>
@@ -320,8 +322,8 @@
           </div>
         </div>
 
-        <div class="output-container" style="flex: 1; min-height: 0; display: block;">
-          <div class="output-header" style="width: 100%;">
+        <div class="output-container">
+          <div class="output-header">
             <div class="output-tabs">
               <button class="output-tab active" data-mode="edit" data-target="summaryResultArea"
                 data-group="summary">編集</button>
@@ -329,11 +331,8 @@
                 data-group="summary">表示</button>
             </div>
           </div>
-          <textarea id="summaryResultArea" placeholder="取得したテキストがここに表示されます..."
-            style="width: 100%; height: 320px; border-radius: 0 0 var(--radius-md) var(--radius-md); border: 1px solid var(--border); border-top: none; background: var(--bg-tertiary); color: var(--text-primary); padding: 12px; resize: vertical; box-sizing: border-box; font-size: 13px; line-height: 1.6; outline: none; min-height: 150px; max-height: calc(100vh - 250px); display: block;"></textarea>
-          <div id="summaryPreviewArea" class="markdown-body hidden"
-            style="width: 100%; height: 320px; overflow-y: auto; border-radius: 0 0 var(--radius-md) var(--radius-md); border: 1px solid var(--border); border-top: none; background: var(--bg-tertiary); color: var(--text-primary); padding: 12px; box-sizing: border-box; font-size: 13px; line-height: 1.6; min-height: 150px; max-height: calc(100vh - 250px);">
-          </div>
+          <textarea id="summaryResultArea" class="summary-editor" placeholder="取得したテキストがここに表示されます..."></textarea>
+          <div id="summaryPreviewArea" class="markdown-body summary-preview hidden"></div>
         </div>
       </div>
     </section>
