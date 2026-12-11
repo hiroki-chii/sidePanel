@@ -1,17 +1,141 @@
 (() => {
   // === YouTube サイドバー配置制御 ===
+  const RELATED_TWO_COL_STYLE_ID = 'yt-ext-related-two-col-style';
   let ytSidebarBreakpointEnabled = false;
   let layoutObserver = null;
+
+  // 横全画面表示時のおすすめ動画2列グリッド用CSSを同期
+  function syncYtRelatedTwoColumnStyle(enabled) {
+    const existing = document.getElementById(RELATED_TWO_COL_STYLE_ID);
+    if (!enabled) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    if (existing) return;
+
+    const style = document.createElement('style');
+    style.id = RELATED_TWO_COL_STYLE_ID;
+    style.textContent = `
+      @media (min-width: 640px) {
+        /* おすすめ動画コンテナを横2列グリッド化 */
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related ytd-watch-next-secondary-results-renderer ytd-item-section-renderer > #contents,
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related ytd-watch-next-secondary-results-renderer > #items:not(:has(> ytd-item-section-renderer)):has(> yt-lockup-view-model, > ytd-compact-video-renderer, > ytd-compact-playlist-renderer, > ytd-compact-radio-renderer),
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related ytd-watch-next-secondary-results-renderer > #contents:not(:has(> ytd-item-section-renderer)):has(> yt-lockup-view-model, > ytd-compact-video-renderer, > ytd-compact-playlist-renderer, > ytd-compact-radio-renderer) {
+          display: grid !important;
+          grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+          gap: 12px 16px !important;
+          align-items: start !important;
+        }
+
+        /* グリッド直下の各カード（2番目以降の margin-top による列ズレ防止・幅統一） */
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related ytd-watch-next-secondary-results-renderer ytd-item-section-renderer > #contents > *,
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related ytd-watch-next-secondary-results-renderer > #items:not(:has(> ytd-item-section-renderer)) > *,
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related ytd-watch-next-secondary-results-renderer > #contents:not(:has(> ytd-item-section-renderer)) > * {
+          margin-top: 0 !important;
+          margin-bottom: 0 !important;
+          min-width: 0 !important;
+          width: 100% !important;
+          max-width: none !important;
+          box-sizing: border-box !important;
+        }
+
+        /* 続き読み込み・Shorts棚・フィルタチップ等の全幅要素は2列ぶち抜き表示 */
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related ytd-watch-next-secondary-results-renderer :is(
+          ytd-continuation-item-renderer,
+          ytd-reel-shelf-renderer,
+          grid-shelf-view-model,
+          ytd-shelf-renderer,
+          ytd-rich-section-renderer,
+          yt-related-chip-cloud-renderer,
+          ytd-statement-banner-renderer,
+          ytd-message-renderer,
+          ytd-item-section-renderer
+        ) {
+          grid-column: 1 / -1 !important;
+        }
+
+        /* 新UI（yt-lockup-view-model 横型カード）のサムネイル巨大化を抑え2列幅へ最適化 */
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related yt-lockup-view-model :is(
+          .yt-lockup-view-model--horizontal,
+          .yt-lockup-view-model-wiz--horizontal,
+          .ytLockupViewModelHorizontal,
+          div:not(.yt-lockup-view-model--vertical):not(.yt-lockup-view-model-wiz--vertical):not(.ytLockupViewModelVertical)
+        ) > :is(
+          .yt-lockup-view-model__content-image,
+          .yt-lockup-view-model-wiz__content-image,
+          .ytLockupViewModelContentImage
+        ) {
+          width: clamp(120px, 42%, 240px) !important;
+          min-width: 120px !important;
+          max-width: 45% !important;
+          flex: 0 0 clamp(120px, 42%, 240px) !important;
+        }
+
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related yt-lockup-view-model :is(
+          .yt-lockup-view-model__content-image,
+          .yt-lockup-view-model-wiz__content-image,
+          .ytLockupViewModelContentImage
+        ) yt-thumbnail-view-model {
+          width: 100% !important;
+        }
+
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related yt-lockup-view-model :is(
+          .yt-lockup-view-model--horizontal,
+          .yt-lockup-view-model-wiz--horizontal,
+          .ytLockupViewModelHorizontal,
+          div:not(.yt-lockup-view-model--vertical):not(.yt-lockup-view-model-wiz--vertical):not(.ytLockupViewModelVertical)
+        ) > :is(
+          .yt-lockup-view-model__metadata,
+          .yt-lockup-view-model-wiz__metadata,
+          .ytLockupViewModelMetadata
+        ) {
+          min-width: 0 !important;
+          flex: 1 1 0% !important;
+        }
+
+        /* 旧UI（ytd-compact-*）のサムネイル＆メタデータのはみ出し防止 */
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related :is(
+          ytd-compact-video-renderer,
+          ytd-compact-playlist-renderer,
+          ytd-compact-radio-renderer
+        ) :is(ytd-thumbnail, ytd-playlist-thumbnail) {
+          width: clamp(120px, 42%, 240px) !important;
+          min-width: 120px !important;
+          max-width: 45% !important;
+          flex-shrink: 0 !important;
+        }
+
+        :is(ytd-watch-flexy, ytd-watch-grid):not([is-two-columns_]) #related :is(
+          ytd-compact-video-renderer,
+          ytd-compact-playlist-renderer,
+          ytd-compact-radio-renderer
+        ) :is(.details, .metadata) {
+          min-width: 0 !important;
+          flex: 1 1 0% !important;
+        }
+      }
+    `;
+    const target = document.head || document.documentElement;
+    if (target) {
+      target.appendChild(style);
+    }
+  }
 
   function initYtSidebarBreakpoint() {
     chrome.storage.local.get(['ytSidebarBreakpointEnabled'], (result) => {
       ytSidebarBreakpointEnabled = result.ytSidebarBreakpointEnabled === true;
+      syncYtRelatedTwoColumnStyle(ytSidebarBreakpointEnabled);
       applyYtSidebarBreakpoint();
     });
 
     chrome.storage.onChanged.addListener((changes, namespace) => {
       if (namespace === 'local' && changes.ytSidebarBreakpointEnabled !== undefined) {
         ytSidebarBreakpointEnabled = changes.ytSidebarBreakpointEnabled.newValue === true;
+        syncYtRelatedTwoColumnStyle(ytSidebarBreakpointEnabled);
+        if (ytSidebarBreakpointEnabled) {
+          setupYtLayoutObserver();
+        }
         applyYtSidebarBreakpoint();
       }
     });
@@ -60,6 +184,7 @@
 
   // ブレークポイントに基づいて属性を切り替える
   function applyYtSidebarBreakpoint(isFromObserver = false) {
+    syncYtRelatedTwoColumnStyle(ytSidebarBreakpointEnabled);
     if (isApplying) return; // ロック中は無視
 
     const flexy = document.querySelector('ytd-watch-flexy') || document.querySelector('ytd-watch-grid');

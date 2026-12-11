@@ -185,3 +185,20 @@
   - **プレゼンカーソルUI統一 (`presenter/ui.css`)**:
     - `theme.css` の新トークンへ追従し、カード・ボタン・スイッチの枠線と過剰な影・`box-shadow` 枠線を削減。ダークモードでも高コントラストを保つよう `var(--on-accent)` / `var(--on-accent-container)` へ置き換え。
   - **検証**: `node --check sidepanel.js`、`node --test tests/*.test.cjs`（全25件パス）、および `sidepanel.html` の全必要ID・インラインスタイルゼロ・CSS変数整合性・波括弧整合性を確認。
+
+
+
+## 2026-12-11 11:46:17
+- **内容**: 「YouTube 横全画面表示」時のおすすめ動画を横2列グリッドで表示する対応を実装
+- **詳細**:
+  - **2列レイアウトCSSの動的注入 (`content-youtube.js`)**:
+    - `RELATED_TWO_COL_STYLE_ID`（`yt-ext-related-two-col-style`）と `syncYtRelatedTwoColumnStyle(enabled)` を追加し、`ytSidebarBreakpointEnabled` が有効かつ `:not([is-two-columns_]) #related` の状態（640px以上の画面幅）でおすすめ動画一覧を `grid-template-columns: repeat(2, minmax(0, 1fr))` の横2列表示に切り替え。
+    - `ytd-item-section-renderer > #contents` と、`ytd-item-section-renderer` を経由しない `#items` / `#contents` 直下配置（`:not(:has(> ytd-item-section-renderer))` ガード付き）の双方に対応し、2番目以降のカードの `margin-top` をリセットして上下のズレを防止。
+    - 続き読み込み・Shorts棚・フィルタチップ等の全幅要素は `grid-column: 1 / -1` で2列ぶち抜き表示を維持。
+    - 新UI（`yt-lockup-view-model` / `ytLockupViewModel`）および旧UI（`ytd-compact-*`）双方のサムネイル幅（`clamp(120px, 42%, 240px)`）とメタデータの `min-width: 0` を調整し、2列幅でのサムネイル巨大化や文字はみ出しを防止。
+    - 設定変更時（`chrome.storage.onChanged`）にスタイルを追加・削除し、有効化時に `setupYtLayoutObserver()` も再接続するように修正。
+  - **UI説明・ドキュメント更新 (`sidepanel.html`, `README.md`)**:
+    - 設定画面（`#toggleYtSidebarBreakpoint` の説明文）と `README.md` に、動画下へ移動したおすすめ動画を横2列で表示する旨を反映。
+  - **テスト・検証 (`tests/youtube-layout.test.cjs`)**:
+    - 初期ON/OFF、ON/OFFトグル切り替え、SPA遷移時の重複防止、CSS波括弧整合性、`is-two-columns_` 除去を検証する4件のテストを追加。
+    - `node --check content-youtube.js` および `node --test tests/*.test.cjs` を実行し、全29件のテストがパスすることを確認。
