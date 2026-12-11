@@ -240,3 +240,110 @@
   - **テスト・検証 (`tests/presenter-cursor.test.cjs`)**:
     - 正規化・SVG生成・CSS生成・トップ/サブフレーム注入/解除・CSS波括弧整合性の5件のユニットテストを追加。
     - `node --check`（`core.js`, `content.js`, `options.js`, `popup.js`, `ui.js`, `background.js`）および `node --test tests/*.test.cjs` を実行し、既存29件＋新規5件の全34件がパスすることを確認。
+
+
+
+## 2026-12-11 12:34:52
+- **内容**: 入力キャレットの色・スタイル変更機能の実装
+- **詳細**:
+  - **コアモデル・CSS/スタイル算出 (`presenter/core.js`)**:
+    - `defaults.caret`（`enabled: false`, `style: 'bar'`, `color: '#0b57d0'`, `width: 3`, `blink: true`）および `limits['caret.width']`（2〜8px）、5種のスタイル（`caretStyles`: 標準バー・太バー・ブロック・アンダーバー・ネオングロー）、8色プリセット（`caretPresets`）を追加し、`normalize()` でサニタイズ・整数化を実装。
+    - テキスト入力セレクタ（`textEditableSelectors`）を共通化し、`buildCaretCss()`（`caret-color` 注入＋非標準スタイル時のみ `data-presenter-caret-hidden` で元キャレットを透過）と `getCaretIndicatorStyle()`（スタイル別の幅・高さ・枠線・グロー計算）を追加。
+  - **ページ適用・オーバーレイ描画・フォールバック (`presenter/content.js`)**:
+    - 共通ヘルパー `syncStyleElement()` に整理した上で `syncCustomCaret()` を実装。標準バー（`bar`）時はネイティブ `caret-color` のみで動作し、太バー／ブロック／アンダーバー／ネオングロー時はフォーカス中の `input` / `textarea`（ミラー要素計測・パスワードマスク対応）または `[contenteditable]`（Selection/Range 計測・DOM非改変）の座標へ closed Shadow DOM オーバーレイ（`#presenter-custom-caret-host`）を描画。
+    - IME 変換中（`compositionstart`〜`compositionend`）・範囲選択中・座標取得不能時・フォーカス解除時・OFF 切替時は即座にオーバーレイを隠してネイティブ着色キャレットへフォールバックするよう実装。トップフレーム・サブフレーム双方でプレゼンカーソル全体の電源（`config.enabled`）が OFF でも単独動作。
+  - **設定UI・プレビュー・操作パネル (`presenter/options.html`, `presenter/options.js`, `presenter/popup.html`, `presenter/popup.js`, `presenter/ui.css`)**:
+    - 詳細設定の「ポインターと効果」タブに「入力キャレット」カードを追加し、ON/OFF トグル、ライト／ダーク両背景のサンプル＆実入力プレビュー、スタイル選択、8色プリセット、色ピッカー、太さスライダー、点滅切り替えを実装。
+    - 操作パネル（`popup.html` / `popup.js`）に共通化したクイック操作UI（ON/OFF・スタイル・プリセット・自由色ピッカー）を追加し、`presenter/ui.css` にテーマ準拠・レスポンシブスタイルを追加。
+  - **案内更新 (`sidepanel.html`, `README.md`)**: ツールタブの説明文および README のプレゼンカーソル説明にカスタムキャレット機能を追記。
+  - **テスト・検証 (`tests/presenter-caret.test.cjs`)**:
+    - 正規化・CSS生成・全5スタイル計算・トップ/サブフレーム双方での注入/切替/IMEフォールバック/解除を検証する4件のユニットテストを追加。
+    - `node --check`（`core.js`, `content.js`, `options.js`, `popup.js`, `ui.js`, `background.js`）および `node --test tests/*.test.cjs` を実行し、全38件がパスすることを確認。
+
+
+
+## 2026-12-11 12:39:41
+- **内容**: キャレット「アンダーバー」「ブロック」の全角対応可否についての調査・回答
+- **詳細**:
+  - キャレット直後の文字幅実測（`input`/`textarea` はミラー要素、`contenteditable` は DOM 非改変のクローン `Range`）と行末時の直前文字判定、および幅モード選択（自動／半角幅／全角幅）により全角対応が可能であることを整理。
+  - Chrome／ブラウザ仕様上、IME の未確定変換中は文節内キャレット座標を取得できないため変換中のみネイティブ表示へ退避し、確定後および確定済み全角文字上で全角幅を反映する制約と方針をユーザーへ提示。
+
+
+
+## 2026-12-11 12:46:29
+- **内容**: キャレットスタイルを文字幅非依存の6種構成へ刷新（`block`/`underscore` 削除、`beacon`/`serif`/`double` 追加）
+- **詳細**:
+  - **モデル・計算ロジック刷新 (`presenter/core.js`)**:
+    - `caretStyles` から文字幅に依存する `block`（ブロック）・`underscore`（アンダーバー）を削除し、文字幅に依存しない `beacon`（ピン付きバー）・`serif`（Iビーム）・`double`（ダブルライン）を追加した全6種構成（`bar`, `thick`, `glow`, `beacon`, `serif`, `double`）へ更新。旧値保存時でも `normalize()` で安全に `'bar'` へフォールバックするよう対応。
+    - `getCaretIndicatorStyle()` で全6種共通の `variant` / `color` / `strokeWidth` / 寸法プロパティを返すように整理。
+  - **オーバーレイ・プレビュー・ドキュメント更新 (`presenter/content.js`, `presenter/options.js`, `presenter/ui.css`, `README.md`)**:
+    - `content.js` の Shadow DOM 内 CSS と `ui.css` に `data-caret-variant` 別の疑似要素装飾（上端ピン、上下セリフ、2本縦線）を追加し、`options.js` で共通ヘルパー `applyCaretPreviewStyle()` によるプレビューとアイコン更新を統一。
+    - `README.md` のキャレットスタイル一覧を最新の6種へ更新。
+  - **テスト・検証 (`tests/presenter-caret.test.cjs`)**:
+    - 旧スタイルのフォールバック・全6種のスタイル計算・`beacon` オーバーレイ適用と `data-caret-variant` 付与・IME 退避・解除を検証するようテストを更新。
+    - `node --check`（`core.js`, `content.js`, `options.js`, `popup.js`, `ui.js`, `background.js`）および `node --test tests/*.test.cjs` を実行し、全38件がパスすることを確認。
+
+
+
+## 2026-12-11 12:52:30
+- **内容**: ダブルラインの削除および標準バー以外のキャレット点滅不具合の修正
+- **詳細**:
+  - **ダブルライン削除 (`presenter/core.js`, `presenter/content.js`, `presenter/ui.css`, `README.md`)**:
+    - `caretStyles`・`getCaretIndicatorStyle()`・Shadow DOM 内スタイル・`ui.css` の疑似要素ルール・README のスタイル一覧から `double`（ダブルライン）を削除し、5種構成（`bar`, `thick`, `glow`, `beacon`, `serif`）へ整理。旧値保存時は `normalize()` で `'bar'` へフォールバック。
+  - **点滅不具合の修正 (`presenter/content.js`, `presenter/ui.css`)**:
+    - 原因1: Shadow DOM 内および `ui.css` の `@media (prefers-reduced-motion: reduce)` が点滅アニメーションに `animation: none` を強制しており、OS の視覚効果設定によって点滅設定が抑止されていたため、ユーザー設定 `caret.blink` を優先するよう点滅停止ルールを除去。
+    - 原因2: `content.js` の `updateCaretOverlay()` で `hidden = false` の設定前に reflow を行っていた点、および静止中の `selectionchange` 等でも毎回 `blink` クラスを付け直してアニメーションが先頭へ巻き戻っていた点を修正。キーフレームも `linear` + `0%, 49.9% / 50%, 100%` に統一し、入力イベント時（`onCaretInputEvent`）と静止・レイアウト更新（`onCaretLayoutEvent`）を分離して安定動作するよう改善。
+  - **テスト・検証 (`tests/presenter-caret.test.cjs`)**:
+    - `'double'` の `'bar'` フォールバック、全5種スタイル計算、`blink: true/false/true` のクラス切替、`prefers-reduced-motion` による抑止がないことを検証するテストへ更新。
+    - `node --check`（`core.js`, `content.js`, `options.js`, `popup.js`, `ui.js`, `background.js`）および `node --test tests/*.test.cjs` を実行し、全38件がパスすることを確認。
+
+
+
+## 2026-12-11 12:58:21
+- **内容**: キャレット点滅オン/オフ設定の削除（常時通常の点滅へ簡素化）
+- **詳細**:
+  - **モデル・オーバーレイ整理 (`presenter/core.js`, `presenter/content.js`)**:
+    - `defaults.caret` および `getCaretIndicatorStyle()` から `blink` プロパティを削除（旧データに残っている場合も `normalize()` で無視）。
+    - `updateCaretOverlay()` の点滅オン/オフ分岐を削除し、カスタムキャレットは常に通常の点滅アニメーション（`.blink`）を適用・リセットするよう整理。
+  - **設定UI・スタイル・ドキュメント整理 (`presenter/options.html`, `presenter/options.js`, `presenter/ui.css`, `README.md`)**:
+    - 詳細設定の「キャレットを点滅させる」トグルスイッチおよび関連 CSS（`.caret-sub-toggle`）を削除し、補足文を太さのみの説明へ更新。
+    - プレビューインジケータ（`.caret-preview-indicator`）へ常時 `.is-blinking` を付与し、`README.md` の説明文から点滅設定の記載を削除。
+  - **テスト・検証 (`tests/presenter-caret.test.cjs`)**:
+    - `blink` 削除後の `normalize`・`getCaretIndicatorStyle`・`content.js` 常時点滅付与を検証するようテストを更新。
+    - `node --check`（`core.js`, `content.js`, `options.js`, `popup.js`, `ui.js`, `background.js`）および `node --test tests/*.test.cjs` を実行し、全38件がパスすることを確認。
+
+
+
+## 2026-12-11 13:11:22
+- **内容**: 「標準バー」以外のキャレットモードで元キャレットが二重表示・点滅ズレする不具合の修正
+- **詳細**:
+  - **原因**: `buildCaretCss()` 内の着色ルール（`input[type="text"]:not(:disabled)` 詳細度 `(0,2,1)` / `textarea:not(:disabled)` 詳細度 `(0,1,1)` 等）が、透過ルール `[data-presenter-caret-hidden="true"]`（詳細度 `(0,1,0)`）よりも高い詳細度を持っていたため、カスタムオーバーレイ表示中もネイティブ標準バーが透明化されず二重表示されていた。
+  - **CSS詳細度の逆転 (`presenter/core.js`)**:
+    - 着色セレクタを `:where(...)` で囲み詳細度を `(0,0,0)` に低下。
+    - 非 `bar` 時の透過ルールを `html [data-presenter-caret-hidden="true"], html [data-presenter-caret-hidden="true"] * { caret-color: transparent !important; }`（詳細度 `(0,1,1)`・子孫対象）へ変更。
+  - **インライン透過と元スタイル復元 (`presenter/content.js`)**:
+    - `applyCaretHiddenTarget()` / `clearCaretHiddenTarget()` を整備し、サイト側の高詳細度 `!important` ルールに対しても確実に隠せるよう `el.style.setProperty('caret-color', 'transparent', 'important')` を併用。IME 変換中やフォーカス解除・OFF 切替時は元のインライン `caret-color` を正確に復元するよう実装。
+  - **テスト・検証 (`tests/presenter-caret.test.cjs`)**:
+    - `:where(...)` と詳細度補強後の透過 CSS 生成、および VM モック環境でのインライン `caret-color: transparent !important` 適用と元色 `#222222` の復元を検証するようテストを拡充。
+    - `node --check`（`core.js`, `content.js`, `options.js`, `popup.js`, `ui.js`, `background.js`）および `node --test tests/*.test.cjs` を実行し、全38件がパスすることを確認。
+
+
+
+## 2026-12-11 13:24:05
+- **内容**: キャレット二重表示不具合の原因（元キャレットの透明化失敗）についての補足説明
+- **詳細**:
+  - カスタムキャレットが「元の標準キャレットを透明化して隠し、同じ座標にカスタム要素を重ねる」仕組みであること、および CSS 詳細度の逆転により元の標準キャレットが消えずに残り、別々の点滅周期で2本同時に見えていた旨をユーザーへ説明。
+
+
+
+## 2026-12-11 13:29:40
+- **内容**: すべてのモードで「ピン付きバー」が重なる不具合（拡張機能再読み込み時の旧世代スクリプト残存）の修正
+- **詳細**:
+  - **原因**: 拡張機能を再読み込みした際、すでに開いていたタブに残存した旧世代の `presenter/content.js` が設定変更を受け取れなくなった状態でイベントリスナーだけ動き続け、再読み込み前に選択していた「ピン付きバー」を描画し続けていた。また新世代側も DOM 上の残存ホストを掃除していなかった。
+  - **恒久対策 (`presenter/content.js`)**:
+    - 拡張コンテキスト失効検知（`isContextInvalidated()`）を追加し、`chrome.runtime.id` が失効した旧世代はあらゆる入力・描画イベントで即座に `destroyCaretOverlay()` を実行して撤収するよう修正。
+    - 残存ホスト掃除（`removeStaleCaretHosts()`）を追加し、DOM 上の旧 `#presenter-custom-caret-host` を確実に除去して常に1件のみ維持（または全削除）するよう実装。
+    - 新世代スクリプト起動時に `presenter-cursor-teardown` カスタムイベントを発火し、同タブ内の既存旧世代へ撤収を通知する仕組みを追加。
+  - **テスト・検証 (`tests/presenter-caret.test.cjs`)**:
+    - 孤立した残存ホストの掃除、拡張コンテキスト失効時の自動撤収と元 `caret-color` 復元、および別世代撤収シグナル受信時の撤収を検証する3件のテストを追加。
+    - `node --check`（`core.js`, `content.js`, `options.js`, `popup.js`, `ui.js`, `background.js`）および `node --test tests/*.test.cjs` を実行し、全41件がパスすることを確認。

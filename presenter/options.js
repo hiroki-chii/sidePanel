@@ -2,6 +2,7 @@
 let config = PresenterCore.normalize(), saveQueue = Promise.resolve(), statusTimer;
 const fields = {
   cursor: [['color', 'カーソルの色', 'color'], ['borderColor', '枠線の色', 'color'], ['size', 'カーソルの大きさ', 20, 64, 2, 'px']],
+  caret: [['color', 'キャレットの色', 'color'], ['width', 'キャレットの太さ', 2, 8, 1, 'px']],
   spotlight: [['radius', '光の半径', 30, 400, 5, 'px'], ['opacity', '背景の暗さ', .1, .95, .05, '%']],
   area: [['opacity', '背景の暗さ', .1, .95, .05, '%'], ['borderColor', '枠線の色', 'color'], ['borderWidth', '枠線の太さ', 0, 10, 1, 'px']],
   laser: [['color', 'レーザーの色', 'color'], ['radius', '光の半径', 2, 20, 1, 'px'], ['trailLength', '軌跡の長さ', 4, 60, 1, '']],
@@ -53,6 +54,46 @@ for (const preset of PresenterCore.cursorPresets) {
 const cursorPreviewStyle = document.createElement('style');
 cursorPreviewStyle.id = 'cursor-preview-style';
 document.head.append(cursorPreviewStyle);
+// キャレットのスタイル選択ボタンとカラープリセットを生成する
+const caretStyleGrid = document.querySelector('#caret-style-grid');
+for (const item of PresenterCore.caretStyles) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'cursor-style-btn';
+  button.dataset.caretStyle = item.id;
+  button.setAttribute('aria-pressed', 'false');
+  button.innerHTML = `<span class="caret-style-thumb"><span class="caret-style-icon" data-caret-icon="${item.id}"></span></span><span class="cursor-style-name">${item.label}</span>`;
+  button.addEventListener('click', () => save(c => { c.caret.style = item.id; }));
+  caretStyleGrid.append(button);
+}
+const caretColorPresets = document.querySelector('#caret-color-presets');
+for (const preset of PresenterCore.caretPresets) {
+  const swatch = document.createElement('button');
+  swatch.type = 'button';
+  swatch.className = 'color-swatch';
+  swatch.dataset.presetColor = preset.color;
+  swatch.title = preset.label;
+  swatch.setAttribute('aria-label', `${preset.label}に設定`);
+  swatch.setAttribute('aria-pressed', 'false');
+  swatch.style.setProperty('--swatch-color', preset.color);
+  swatch.style.setProperty('--swatch-border', '#ffffff');
+  swatch.addEventListener('click', () => save(c => { c.caret.color = preset.color; }));
+  caretColorPresets.append(swatch);
+}
+const caretPreviewStyle = document.createElement('style');
+caretPreviewStyle.id = 'caret-preview-style';
+document.head.append(caretPreviewStyle);
+function applyCaretPreviewStyle(node, style) {
+  node.setAttribute('data-caret-variant', style.variant);
+  node.style.setProperty('--caret-color', style.color);
+  node.style.setProperty('--caret-width', `${style.strokeWidth}px`);
+  node.style.width = `${style.width}px`;
+  node.style.height = `${style.height}px`;
+  node.style.background = style.background;
+  node.style.border = style.border;
+  node.style.borderRadius = style.borderRadius;
+  node.style.boxShadow = style.boxShadow;
+}
 function reportError(text) { const message = document.querySelector('#settings-message'); message.textContent = text; message.hidden = !text; }
 function render() {
   applyTheme(uiTheme);
@@ -71,7 +112,7 @@ function render() {
     const thumb = button.querySelector('.cursor-style-thumb');
     if (thumb) thumb.src = PresenterCore.buildCursorSvg({ ...config.cursor, style: styleId, size: 28 }, 'default').dataUri;
   }
-  for (const swatch of document.querySelectorAll('.color-swatch')) {
+  for (const swatch of document.querySelectorAll('#cursor-color-presets .color-swatch')) {
     const matched = swatch.dataset.presetColor.toLowerCase() === config.cursor.color.toLowerCase() &&
       swatch.dataset.presetBorder.toLowerCase() === config.cursor.borderColor.toLowerCase();
     swatch.setAttribute('aria-pressed', String(matched));
@@ -83,6 +124,27 @@ function render() {
     img.height = previewSvg.size;
   }
   cursorPreviewStyle.textContent = PresenterCore.buildCursorCss(config.cursor, '#cursor-preview-stage');
+  // キャレットスタイル選択・プリセット・ライブプレビューを更新する
+  for (const button of document.querySelectorAll('[data-caret-style]')) {
+    const styleId = button.dataset.caretStyle;
+    button.setAttribute('aria-pressed', String(config.caret.style === styleId));
+    const icon = button.querySelector('[data-caret-icon]');
+    if (icon) {
+      applyCaretPreviewStyle(icon, PresenterCore.getCaretIndicatorStyle({ ...config.caret, style: styleId, width: 3 }, { left: 0, top: 0, height: 18 }));
+    }
+  }
+  for (const swatch of document.querySelectorAll('#caret-color-presets .color-swatch')) {
+    const matched = swatch.dataset.presetColor.toLowerCase() === config.caret.color.toLowerCase();
+    swatch.setAttribute('aria-pressed', String(matched));
+  }
+  const caretIndicatorStyle = PresenterCore.getCaretIndicatorStyle(config.caret, { left: 0, top: 0, height: 20 });
+  for (const indicator of document.querySelectorAll('[data-caret-preview-indicator]')) {
+    applyCaretPreviewStyle(indicator, caretIndicatorStyle);
+    indicator.classList.add('is-blinking');
+  }
+  caretPreviewStyle.textContent = PresenterCore.buildCaretCss(config.caret, '#caret-preview-stage');
+  const isBarCaret = config.caret.style === 'bar';
+  document.querySelector('[data-field="caret.width"]')?.closest('.field')?.classList.toggle('is-dimmed', isBarCaret);
 }
 function save(change) {
   document.querySelector('#save-status').textContent = '保存中…';

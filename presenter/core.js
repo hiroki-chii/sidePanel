@@ -5,6 +5,7 @@
     enabled: false,
     theme: 'system',
     cursor: { enabled: false, style: 'arrow', color: '#0b57d0', borderColor: '#ffffff', size: 32 },
+    caret: { enabled: false, style: 'bar', color: '#0b57d0', width: 3 },
     spotlight: { radius: 120, opacity: 0.6 },
     area: { opacity: 0.6, borderColor: '#67e8c5', borderWidth: 2 },
     laser: { color: '#ef4444', radius: 6, trailLength: 18 },
@@ -32,6 +33,42 @@
     { label: 'ブラック', color: '#111827', borderColor: '#ffffff' },
     { label: 'ホワイト', color: '#ffffff', borderColor: '#111827' }
   ];
+  const caretStyles = [
+    { id: 'bar', label: '標準バー' },
+    { id: 'thick', label: '太バー' },
+    { id: 'glow', label: 'ネオングロー' },
+    { id: 'beacon', label: 'ピン付きバー' },
+    { id: 'serif', label: 'Iビーム' }
+  ];
+  const caretPresets = [
+    { label: 'ブルー', color: '#0b57d0' },
+    { label: 'レッド', color: '#ef4444' },
+    { label: 'エメラルド', color: '#10b981' },
+    { label: 'アンバー', color: '#f59e0b' },
+    { label: 'パープル', color: '#8b5cf6' },
+    { label: 'ピンク', color: '#ec4899' },
+    { label: 'シアン', color: '#06b6d4' },
+    { label: 'ブラック', color: '#111827' }
+  ];
+  const textEditableSelectors = [
+    'input:not([type]):not(:disabled)',
+    'input[type="text"]:not(:disabled)',
+    'input[type="search"]:not(:disabled)',
+    'input[type="email"]:not(:disabled)',
+    'input[type="url"]:not(:disabled)',
+    'input[type="tel"]:not(:disabled)',
+    'input[type="password"]:not(:disabled)',
+    'input[type="number"]:not(:disabled)',
+    'input[type="date"]:not(:disabled)',
+    'input[type="datetime-local"]:not(:disabled)',
+    'input[type="month"]:not(:disabled)',
+    'input[type="time"]:not(:disabled)',
+    'input[type="week"]:not(:disabled)',
+    'textarea:not(:disabled)',
+    '[contenteditable=""]', '[contenteditable=""] *',
+    '[contenteditable="true"]', '[contenteditable="true"] *',
+    '[contenteditable="plaintext-only"]', '[contenteditable="plaintext-only"] *'
+  ];
   const labels = {
     toggleSpotlight: 'スポットライト', toggleAreaSpotlight: 'エリアスポットライト',
     toggleLaser: 'レーザーポインター', togglePen: '手書きペン', toggleZoom: 'ズーム',
@@ -39,6 +76,7 @@
   };
   const limits = {
     'cursor.size': [20, 64],
+    'caret.width': [2, 8],
     'spotlight.radius': [30, 400], 'spotlight.opacity': [0.1, 0.95],
     'area.opacity': [0.1, 0.95], 'area.borderWidth': [0, 10],
     'laser.radius': [2, 20], 'laser.trailLength': [4, 60],
@@ -61,11 +99,13 @@
         else if (typeof fallback === 'boolean' && typeof input === 'boolean') config[section][key] = input;
         else if (/color/i.test(key) && typeof input === 'string' && /^#[0-9a-f]{6}$/i.test(input)) config[section][key] = input;
         else if (section === 'cursor' && key === 'style' && cursorStyles.some(item => item.id === input)) config[section][key] = input;
+        else if (section === 'caret' && key === 'style' && caretStyles.some(item => item.id === input)) config[section][key] = input;
         else if (key === 'triggerKey' && ['Shift', 'Alt', 'Control', 'Space', 'None'].includes(input)) config[section][key] = input;
         else if (section === 'shortcuts' && typeof input === 'string' && /^[A-Z]$/.test(input)) config[section][key] = input;
       }
     }
     config.cursor.size = Math.round(config.cursor.size);
+    config.caret.width = Math.round(config.caret.width);
     config.zoom.maxScale = Math.max(config.zoom.minScale, config.zoom.maxScale);
     config.zoom.scale = Math.max(config.zoom.minScale, Math.min(config.zoom.maxScale, config.zoom.scale));
     // Duplicate page shortcuts revert together, rather than shadowing an action.
@@ -202,25 +242,7 @@
       'input[type="file"]:not(:disabled)'
     ].join(', ');
 
-    const textSelectors = [
-      'input:not([type]):not(:disabled)',
-      'input[type="text"]:not(:disabled)',
-      'input[type="search"]:not(:disabled)',
-      'input[type="email"]:not(:disabled)',
-      'input[type="url"]:not(:disabled)',
-      'input[type="tel"]:not(:disabled)',
-      'input[type="password"]:not(:disabled)',
-      'input[type="number"]:not(:disabled)',
-      'input[type="date"]:not(:disabled)',
-      'input[type="datetime-local"]:not(:disabled)',
-      'input[type="month"]:not(:disabled)',
-      'input[type="time"]:not(:disabled)',
-      'input[type="week"]:not(:disabled)',
-      'textarea:not(:disabled)',
-      '[contenteditable=""]', '[contenteditable=""] *',
-      '[contenteditable="true"]', '[contenteditable="true"] *',
-      '[contenteditable="plaintext-only"]', '[contenteditable="plaintext-only"] *'
-    ].join(', ');
+    const textSelectors = textEditableSelectors.join(', ');
 
     return [
       `html, body, * { cursor: ${rule(def, 'auto')}; }`,
@@ -228,5 +250,43 @@
       `${textSelectors} { cursor: ${rule(txt, 'text')}; }`
     ].join('\n');
   }
-  globalThis.PresenterCore = Object.freeze({ defaults, cursorStyles, cursorPresets, labels, limits, normalize, recognizeGesture, rectBetween, zoomRect, buildCursorSvg, buildCursorCss });
+  // テキスト入力欄向けキャレット色CSSを生成する
+  function buildCaretCss(caretConfig, scopeSelector = '') {
+    const normalized = normalize({ caret: caretConfig }).caret;
+    const scope = typeof scopeSelector === 'string' ? scopeSelector.trim() : '';
+    if (!scope && !normalized.enabled) return '';
+
+    if (scope) {
+      return `${scope} input, ${scope} textarea, ${scope} [contenteditable] { caret-color: ${normalized.color} !important; }`;
+    }
+
+    const rules = [
+      `:where(${textEditableSelectors.join(', ')}) { caret-color: ${normalized.color} !important; }`
+    ];
+    if (normalized.style !== 'bar') {
+      rules.push('html [data-presenter-caret-hidden="true"], html [data-presenter-caret-hidden="true"] * { caret-color: transparent !important; }');
+    }
+    return rules.join('\n');
+  }
+  // キャレットオーバーレイの表示スタイルを計算する（文字幅非依存スタイル）
+  function getCaretIndicatorStyle(caretConfig, rect = {}) {
+    const normalized = normalize({ caret: caretConfig }).caret;
+    const { style, color, width: w } = normalized;
+    const left = Math.round((Number.isFinite(rect?.left) ? rect.left : 0) * 100) / 100;
+    const rawTop = Math.round((Number.isFinite(rect?.top) ? rect.top : 0) * 100) / 100;
+    const h = Math.max(12, Math.round(Number.isFinite(rect?.height) ? rect.height : 18));
+    const barRadius = `${Math.min(4, Math.ceil(w / 2))}px`;
+
+    if (style === 'thick' || style === 'beacon') {
+      return { variant: style, color, strokeWidth: w, left, top: rawTop, width: w, height: h, background: color, border: 'none', borderRadius: barRadius, boxShadow: 'none', opacity: 1 };
+    }
+    if (style === 'glow') {
+      return { variant: 'glow', color, strokeWidth: w, left, top: rawTop, width: w, height: h, background: color, border: 'none', borderRadius: barRadius, boxShadow: `0 0 ${w * 2 + 4}px ${color}, 0 0 ${w + 2}px ${color}`, opacity: 1 };
+    }
+    if (style === 'serif') {
+      return { variant: 'serif', color, strokeWidth: w, left, top: rawTop, width: w, height: h, background: color, border: 'none', borderRadius: '1px', boxShadow: 'none', opacity: 1 };
+    }
+    return { variant: 'bar', color, strokeWidth: w, left, top: rawTop, width: 2, height: h, background: color, border: 'none', borderRadius: '1px', boxShadow: 'none', opacity: 1 };
+  }
+  globalThis.PresenterCore = Object.freeze({ defaults, cursorStyles, cursorPresets, caretStyles, caretPresets, labels, limits, normalize, recognizeGesture, rectBetween, zoomRect, buildCursorSvg, buildCursorCss, buildCaretCss, getCaretIndicatorStyle });
 })();

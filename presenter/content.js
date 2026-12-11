@@ -4,23 +4,345 @@
   globalThis.__presenterCursorLoaded = true;
   const C = PresenterCore;
   const CUSTOM_CURSOR_STYLE_ID = 'presenter-custom-cursor-style';
+  const CUSTOM_CARET_STYLE_ID = 'presenter-custom-caret-style';
+  const CUSTOM_CARET_HOST_ID = 'presenter-custom-caret-host';
+  const CUSTOM_CARET_ATTR = 'data-presenter-caret-hidden';
+  const INSTANCE_ID = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const TEARDOWN_EVENT = 'presenter-cursor-teardown';
+  const hadRuntimeId = (() => { try { return Boolean(chrome?.runtime?.id); } catch { return false; } })();
+  const NON_TEXT_INPUT_TYPES = new Set([
+    'button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file',
+    'hidden', 'image', 'date', 'datetime-local', 'month', 'time', 'week'
+  ]);
   let config = C.normalize(), disposed = false;
   const isTop = window === window.top;
-  // カスタムカーソル用スタイルシートをドキュメントへ同期・解除する
-  function syncCustomCursor(nextConfig) {
-    const css = C.buildCursorCss(nextConfig?.cursor);
-    let styleEl = document.getElementById(CUSTOM_CURSOR_STYLE_ID);
+  let caretHost = null, caretBox = null, caretMirror = null, caretHiddenTarget = null, caretPrevInlineCaret = null;
+  let caretListenersActive = false, caretComposing = false, caretRaf = 0;
+  let caretLastSig = '', caretResetBlink = false;
+  let caretConfig = config.caret;
+
+  // 拡張機能の再読み込み等によるコンテキスト失効を検知する
+  function isContextInvalidated() {
+    try {
+      return hadRuntimeId && !chrome?.runtime?.id;
+    } catch {
+      return true;
+    }
+  }
+  // DOM上に残存した旧世代のキャレットホスト要素を削除する
+  function removeStaleCaretHosts(keepNode = null) {
+    document.querySelectorAll?.(`#${CUSTOM_CARET_HOST_ID}`)?.forEach(node => {
+      if (node !== keepNode) node.remove();
+    });
+  }
+
+  // スタイル要素をドキュメントへ同期・解除する共通ヘルパー
+  function syncStyleElement(id, css) {
+    let styleEl = document.getElementById(id);
     if (!css) {
       if (styleEl) styleEl.remove();
       return;
     }
     if (!styleEl) {
       styleEl = document.createElement('style');
-      styleEl.id = CUSTOM_CURSOR_STYLE_ID;
+      styleEl.id = id;
     }
     if (styleEl.textContent !== css) styleEl.textContent = css;
     if (!styleEl.isConnected) (document.head || document.documentElement)?.append(styleEl);
   }
+  // カスタムカーソル用スタイルシートを同期する
+  function syncCustomCursor(nextConfig) {
+    syncStyleElement(CUSTOM_CURSOR_STYLE_ID, C.buildCursorCss(nextConfig?.cursor));
+  }
+  function clearCaretHiddenTarget() {
+    if (!caretHiddenTarget) return;
+    caretHiddenTarget.removeAttribute(CUSTOM_CARET_ATTR);
+    if (caretPrevInlineCaret?.value) {
+      caretHiddenTarget.style?.setProperty?.('caret-color', caretPrevInlineCaret.value, caretPrevInlineCaret.priority);
+    } else {
+      caretHiddenTarget.style?.removeProperty?.('caret-color');
+    }
+    caretHiddenTarget = null;
+    caretPrevInlineCaret = null;
+  }
+  function applyCaretHiddenTarget(el) {
+    if (caretHiddenTarget === el) return;
+    clearCaretHiddenTarget();
+    caretPrevInlineCaret = {
+      value: el.style?.getPropertyValue?.('caret-color') || '',
+      priority: el.style?.getPropertyPriority?.('caret-color') || ''
+    };
+    el.setAttribute(CUSTOM_CARET_ATTR, 'true');
+    el.style?.setProperty?.('caret-color', 'transparent', 'important');
+    caretHiddenTarget = el;
+  }
+  function hideCaretOverlay() {
+    clearCaretHiddenTarget();
+    caretLastSig = '';
+    caretResetBlink = false;
+    if (caretBox) caretBox.hidden = true;
+  }
+  function getActiveEditable() {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el;
+  }
+  function isTextEditableElement(el) {
+    if (!el || !(el instanceof Element) || el.hasAttribute('disabled') || el.hasAttribute('readonly')) return false;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName === 'INPUT') return !NON_TEXT_INPUT_TYPES.has((el.type || 'text').toLowerCase());
+    return Boolean(el.isContentEditable);
+  }
+  // input/textarea の選択位置を非表示ミラー要素で計測する
+  function measureInputCaretRect(el) {
+    if (typeof el.selectionStart !== 'number' || typeof el.selectionEnd !== 'number' || el.selectionStart !== el.selectionEnd) return null;
+    const box = el.getBoundingClientRect?.();
+    if (!box || box.width <= 0 || box.height <= 0) return null;
+    if (!caretMirror) {
+      caretMirror = document.createElement('div');
+      caretMirror.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;top:-9999px;left:-9999px;overflow:hidden;margin:0;';
+    }
+    if (!caretMirror.isConnected) (document.body || document.documentElement)?.append(caretMirror);
+    const cs = window.getComputedStyle?.(el);
+    if (!cs) return null;
+    const copied = [
+      'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant',
+      'letterSpacing', 'lineHeight', 'textTransform', 'textIndent', 'wordSpacing',
+      'tabSize', 'textAlign', 'direction', 'boxSizing',
+      'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+      'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+      'borderTopStyle', 'borderRightStyle', 'borderBottomStyle', 'borderLeftStyle',
+      'width', 'height'
+    ];
+    for (const prop of copied) caretMirror.style[prop] = cs[prop];
+    if (el.tagName === 'INPUT') {
+      caretMirror.style.whiteSpace = 'pre';
+      caretMirror.style.wordWrap = 'normal';
+    } else {
+      caretMirror.style.whiteSpace = 'pre-wrap';
+      caretMirror.style.wordWrap = 'break-word';
+    }
+    const raw = (el.value || '').slice(0, el.selectionEnd);
+    caretMirror.textContent = el.type === 'password' ? '•'.repeat(raw.length) : raw;
+    const marker = document.createElement('span');
+    marker.style.cssText = 'display:inline-block;width:0;';
+    marker.textContent = '\u200b';
+    caretMirror.append(marker);
+    const parsedLineHeight = parseFloat(cs.lineHeight);
+    const fontSize = parseFloat(cs.fontSize) || 16;
+    const lineHeight = Number.isFinite(parsedLineHeight) ? parsedLineHeight : Math.round(fontSize * 1.25);
+    const left = box.left + marker.offsetLeft - (el.scrollLeft || 0);
+    const top = box.top + marker.offsetTop - (el.scrollTop || 0);
+    if (left < box.left - 2 || left > box.right + 2 || top + lineHeight < box.top || top > box.bottom) return null;
+    return { left, top, height: lineHeight };
+  }
+  // contenteditable のキャレット位置を Selection/Range から計測する（DOM改変なし）
+  function measureEditableCaretRect(el) {
+    const sel = window.getSelection?.();
+    if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
+    const range = sel.getRangeAt(0);
+    if (!el.contains(range.startContainer)) return null;
+    const box = el.getBoundingClientRect?.();
+    if (!box || box.width <= 0 || box.height <= 0) return null;
+    const rects = range.getClientRects?.();
+    let rect = rects && rects.length ? rects[0] : range.getBoundingClientRect?.();
+    if (!rect || rect.height <= 0) {
+      const target = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+      if (!target) return null;
+      const tBox = target.getBoundingClientRect?.();
+      const cs = window.getComputedStyle?.(target);
+      if (!tBox || !cs) return null;
+      const lh = parseFloat(cs.lineHeight) || Math.round((parseFloat(cs.fontSize) || 16) * 1.25);
+      const padL = parseFloat(cs.paddingLeft) || 0;
+      const padT = parseFloat(cs.paddingTop) || 0;
+      rect = { left: tBox.left + padL, top: tBox.top + padT, height: lh };
+    }
+    if (rect.left < box.left - 2 || rect.left > box.right + 2 || rect.top + rect.height < box.top || rect.top > box.bottom) return null;
+    return { left: rect.left, top: rect.top, height: rect.height };
+  }
+  function ensureCaretHost() {
+    if (caretHost && caretHost.isConnected) {
+      removeStaleCaretHosts(caretHost);
+      return;
+    }
+    removeStaleCaretHosts(null);
+    caretHost = document.createElement('div');
+    caretHost.id = CUSTOM_CARET_HOST_ID;
+    caretHost.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;width:100%!important;height:100%!important;z-index:2147483646!important;pointer-events:none!important;isolation:isolate!important;';
+    const caretShadow = caretHost.attachShadow({ mode: 'closed' });
+    caretShadow.innerHTML = `<style>
+      * { box-sizing:border-box; }
+      .caret-box { position:fixed;left:0;top:0;opacity:1;pointer-events:none;will-change:opacity; }
+      .caret-box.blink { animation:pc-caret-blink 1.06s linear infinite; }
+      .caret-box[data-caret-variant="beacon"]::before { content:'';position:absolute;left:50%;top:-4px;transform:translateX(-50%);width:max(6px,calc(var(--caret-width,3px) + 4px));height:max(6px,calc(var(--caret-width,3px) + 4px));border-radius:50%;background:var(--caret-color); }
+      .caret-box[data-caret-variant="serif"]::before,
+      .caret-box[data-caret-variant="serif"]::after { content:'';position:absolute;left:50%;transform:translateX(-50%);width:calc(var(--caret-width,3px) + 6px);height:max(2px,calc(var(--caret-width,3px) * 0.6));border-radius:1px;background:var(--caret-color); }
+      .caret-box[data-caret-variant="serif"]::before { top:0; }
+      .caret-box[data-caret-variant="serif"]::after { bottom:0; }
+      [hidden] { display:none!important; }
+      @keyframes pc-caret-blink { 0%, 49.9% { opacity:1; } 50%, 100% { opacity:0; } }
+      @media print { :host { display:none!important; } }
+    </style><div class="caret-box" hidden></div>`;
+    caretBox = caretShadow.querySelector('.caret-box');
+    (document.fullscreenElement || document.documentElement)?.append(caretHost);
+  }
+  function updateCaretOverlay(resetBlink = false) {
+    if (isContextInvalidated()) {
+      destroyCaretOverlay();
+      return;
+    }
+    if (!caretConfig.enabled || caretConfig.style === 'bar' || caretComposing || document.hidden) {
+      hideCaretOverlay();
+      return;
+    }
+    const el = getActiveEditable();
+    if (!isTextEditableElement(el)) {
+      hideCaretOverlay();
+      return;
+    }
+    const rect = (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') ? measureInputCaretRect(el) : measureEditableCaretRect(el);
+    if (!rect) {
+      hideCaretOverlay();
+      return;
+    }
+    ensureCaretHost();
+    const wasHidden = caretBox.hidden;
+    const style = C.getCaretIndicatorStyle(caretConfig, rect);
+    caretBox.setAttribute('data-caret-variant', style.variant);
+    caretBox.style.setProperty('--caret-color', style.color);
+    caretBox.style.setProperty('--caret-width', `${style.strokeWidth}px`);
+    caretBox.style.left = `${style.left}px`;
+    caretBox.style.top = `${style.top}px`;
+    caretBox.style.width = `${style.width}px`;
+    caretBox.style.height = `${style.height}px`;
+    caretBox.style.background = style.background;
+    caretBox.style.border = style.border;
+    caretBox.style.borderRadius = style.borderRadius;
+    caretBox.style.boxShadow = style.boxShadow;
+    caretBox.hidden = false;
+    const nextSig = `${el === caretHiddenTarget}:${style.variant}:${style.color}:${style.strokeWidth}:${style.left}:${style.top}:${style.height}`;
+    if (wasHidden || resetBlink || nextSig !== caretLastSig || !caretBox.classList.contains('blink')) {
+      caretBox.classList.remove('blink');
+      void caretBox.offsetWidth;
+      caretBox.classList.add('blink');
+    }
+    caretLastSig = nextSig;
+    applyCaretHiddenTarget(el);
+  }
+  function scheduleCaretUpdate(resetBlink = false) {
+    if (isContextInvalidated()) {
+      destroyCaretOverlay();
+      return;
+    }
+    if (resetBlink) caretResetBlink = true;
+    if (caretRaf) return;
+    caretRaf = requestAnimationFrame(() => {
+      caretRaf = 0;
+      const shouldReset = caretResetBlink;
+      caretResetBlink = false;
+      updateCaretOverlay(shouldReset);
+    });
+  }
+  function onCaretInputEvent() {
+    if (isContextInvalidated()) { destroyCaretOverlay(); return; }
+    scheduleCaretUpdate(true);
+  }
+  function onCaretLayoutEvent() {
+    if (isContextInvalidated()) { destroyCaretOverlay(); return; }
+    scheduleCaretUpdate(false);
+  }
+  function onCaretCompositionStart() {
+    if (isContextInvalidated()) { destroyCaretOverlay(); return; }
+    caretComposing = true;
+    hideCaretOverlay();
+  }
+  function onCaretCompositionEnd() {
+    if (isContextInvalidated()) { destroyCaretOverlay(); return; }
+    caretComposing = false;
+    scheduleCaretUpdate(true);
+  }
+  function onCaretBlur() {
+    if (isContextInvalidated()) { destroyCaretOverlay(); return; }
+    hideCaretOverlay();
+  }
+  function onCaretVisibility() {
+    if (isContextInvalidated()) { destroyCaretOverlay(); return; }
+    if (document.hidden) hideCaretOverlay(); else scheduleCaretUpdate(true);
+  }
+  function bindCaretListeners() {
+    if (caretListenersActive) return;
+    caretListenersActive = true;
+    for (const type of ['input', 'keyup', 'pointerup', 'focusin']) {
+      document.addEventListener(type, onCaretInputEvent, true);
+    }
+    for (const type of ['selectionchange', 'scroll']) {
+      document.addEventListener(type, onCaretLayoutEvent, true);
+    }
+    document.addEventListener('focusout', onCaretBlur, true);
+    document.addEventListener('compositionstart', onCaretCompositionStart, true);
+    document.addEventListener('compositionend', onCaretCompositionEnd, true);
+    document.addEventListener('visibilitychange', onCaretVisibility);
+    window.addEventListener('resize', onCaretLayoutEvent);
+    window.addEventListener('scroll', onCaretLayoutEvent);
+    window.addEventListener('focus', onCaretLayoutEvent);
+    window.addEventListener('blur', onCaretBlur);
+  }
+  function unbindCaretListeners() {
+    if (!caretListenersActive) return;
+    caretListenersActive = false;
+    for (const type of ['input', 'keyup', 'pointerup', 'focusin']) {
+      document.removeEventListener?.(type, onCaretInputEvent, true);
+    }
+    for (const type of ['selectionchange', 'scroll']) {
+      document.removeEventListener?.(type, onCaretLayoutEvent, true);
+    }
+    document.removeEventListener?.('focusout', onCaretBlur, true);
+    document.removeEventListener?.('compositionstart', onCaretCompositionStart, true);
+    document.removeEventListener?.('compositionend', onCaretCompositionEnd, true);
+    document.removeEventListener?.('visibilitychange', onCaretVisibility);
+    window.removeEventListener?.('resize', onCaretLayoutEvent);
+    window.removeEventListener?.('scroll', onCaretLayoutEvent);
+    window.removeEventListener?.('focus', onCaretLayoutEvent);
+    window.removeEventListener?.('blur', onCaretBlur);
+  }
+  function destroyCaretOverlay() {
+    if (caretRaf) { cancelAnimationFrame(caretRaf); caretRaf = 0; }
+    unbindCaretListeners();
+    caretComposing = false;
+    hideCaretOverlay();
+    caretHost?.remove();
+    caretHost = null;
+    caretBox = null;
+    removeStaleCaretHosts(null);
+    caretMirror?.remove();
+    caretMirror = null;
+  }
+  // カスタムキャレットのスタイルとオーバーレイを同期する
+  function syncCustomCaret(nextConfig) {
+    if (isContextInvalidated()) {
+      destroyCaretOverlay();
+      return;
+    }
+    caretConfig = C.normalize(nextConfig).caret;
+    syncStyleElement(CUSTOM_CARET_STYLE_ID, C.buildCaretCss(caretConfig));
+    if (caretConfig.enabled && caretConfig.style !== 'bar') {
+      bindCaretListeners();
+      updateCaretOverlay(true);
+    } else {
+      destroyCaretOverlay();
+    }
+  }
+  // 新世代コンテンツスクリプト起動時に旧世代のオーバーレイを撤収させる
+  function onTeardownEvent(event) {
+    if (event?.detail?.id !== INSTANCE_ID) {
+      destroyCaretOverlay();
+      window.removeEventListener?.(TEARDOWN_EVENT, onTeardownEvent);
+    }
+  }
+  if (typeof CustomEvent === 'function') {
+    window.dispatchEvent?.(new CustomEvent(TEARDOWN_EVENT, { detail: { id: INSTANCE_ID } }));
+  }
+  window.addEventListener?.(TEARDOWN_EVENT, onTeardownEvent);
   // WindowProxy indices identify the embedding element without reading a foreign DOM.
   function relay(input) {
     const path = [];
@@ -67,8 +389,8 @@
       if (config.enabled && action) { event.preventDefault(); event.stopImmediatePropagation(); }
       chrome.runtime.sendMessage({ type: 'PC_FRAME_KEY', action: config.enabled ? action : null, escape: event.key === 'Escape', label: keyLabel(event) }).catch(() => {});
     }, true);
-    chrome.storage.local.get('config').then(result => { config = C.normalize(result.config); syncCustomCursor(config); });
-    chrome.storage.onChanged.addListener(changes => { if (changes.config) { config = C.normalize(changes.config.newValue); syncCustomCursor(config); } });
+    chrome.storage.local.get('config').then(result => { config = C.normalize(result.config); syncCustomCursor(config); syncCustomCaret(config); });
+    chrome.storage.onChanged.addListener(changes => { if (changes.config) { config = C.normalize(changes.config.newValue); syncCustomCursor(config); syncCustomCaret(config); } });
     return;
   }
 
@@ -222,6 +544,7 @@
     const wasEnabled = config.enabled;
     config = C.normalize(value);
     syncCustomCursor(config);
+    syncCustomCaret(config);
     if (config.enabled && !wasEnabled) {
       (document.fullscreenElement || document.documentElement).append(host);
       resize();
