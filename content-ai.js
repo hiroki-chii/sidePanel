@@ -1,34 +1,53 @@
 // --- AIチャット誤送信防止 (Enterで改行、Ctrl+Enterで送信) ---
 (() => {
+  if (globalThis.__aiEnterGuardLoaded) return;
+  globalThis.__aiEnterGuardLoaded = true;
+
+  /**
+   * Enterキー（テンキーを含む）かどうかを判定します。
+   */
   function isEnterKey(event) {
-    return event.code === "Enter" || event.code === "NumpadEnter";
+    return event.key === "Enter" || event.code === "Enter" || event.code === "NumpadEnter";
   }
 
-  function dispatchEnter(target, options) {
-    target.dispatchEvent(new KeyboardEvent("keydown", {
+  /**
+   * 合成KeyboardEventを発火し、キャンセルされなかったかどうか（true = 未キャンセル）を返します。
+   */
+  function dispatchEnter(target, options = {}) {
+    return target.dispatchEvent(new KeyboardEvent("keydown", {
       key: "Enter",
       code: "Enter",
+      keyCode: 13,
+      which: 13,
       bubbles: true,
       cancelable: true,
+      composed: true,
       ...options,
     }));
   }
 
-  function findFormButton(target, selector) {
-    const form = target.closest("form");
-    if (form) {
-      return form.querySelector(selector);
+  /**
+   * イベント発生元のElementを取得します（Shadow DOMやテキストノードにも対応）。
+   */
+  function getEventElement(event) {
+    const path = typeof event.composedPath === "function" ? event.composedPath() : null;
+    if (Array.isArray(path)) {
+      for (const node of path) {
+        if (node && node.nodeType === 1) return node;
+      }
     }
-    return null;
+    const target = event.target;
+    if (!target) return null;
+    if (target.nodeType === 1) return target;
+    return target.parentElement || null;
   }
 
-  function insertTextareaNewline(textarea) {
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const value = textarea.value;
-    textarea.value = value.substring(0, start) + "\n" + value.substring(end);
-    textarea.selectionStart = textarea.selectionEnd = start + 1;
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  /**
+   * 要素自身または祖先から、指定セレクタに一致する編集可能要素を解決します。
+   */
+  function resolveEditable(el, selectors) {
+    if (!el || typeof el.closest !== "function") return null;
+    return el.closest(selectors);
   }
 
   function isCursorAgentsPath(url) {
@@ -40,277 +59,282 @@
     }
   }
 
-  const SITE_BEHAVIORS = {
-    "chatgpt.com": {
-      shouldHandle(event) {
-        return event.target.id === "prompt-textarea" || event.target.tagName === "TEXTAREA";
-      },
-      onEnter(event) {
-        if (event.target.id === "prompt-textarea") {
-          event.preventDefault();
-          dispatchEnter(event.target, { shiftKey: true });
-        }
-      },
-      onCtrlEnter(event) {
-        if (!event.ctrlKey) return;
-        event.preventDefault();
-        dispatchEnter(event.target, { metaKey: true });
-      },
+  const GENERIC_EDITABLE_SELECTORS =
+    'textarea, [contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"][contenteditable]';
+
+  const CHATGPT_BEHAVIOR = {
+    resolveTarget(el) {
+      return resolveEditable(el, '#prompt-textarea, [contenteditable="true"], textarea');
     },
+    submitSelectors: [
+      "#composer-submit-button",
+      'button[data-testid="send-button"]',
+      'button[data-testid="fruitjuice-send-button"]',
+      'button[aria-label*="送信"]',
+      'button[aria-label*="Send"]',
+      'button[type="submit"]',
+    ],
+  };
+
+  const PERPLEXITY_BEHAVIOR = {
+    resolveTarget(el) {
+      return resolveEditable(el, GENERIC_EDITABLE_SELECTORS);
+    },
+    submitSelectors: [
+      'button[aria-label*="Submit"]',
+      'button[aria-label*="送信"]',
+      'button[aria-label*="Send"]',
+      'button[type="submit"]',
+    ],
+  };
+
+  const SITE_BEHAVIORS = {
+    "chatgpt.com": CHATGPT_BEHAVIOR,
+    "chat.openai.com": CHATGPT_BEHAVIOR,
 
     "claude.ai": {
-      shouldHandle(event) {
-        return (event.target.tagName === "DIV" && event.target.contentEditable === "true") ||
-          event.target.tagName === "TEXTAREA";
+      resolveTarget(el) {
+        return resolveEditable(el, '.ProseMirror[contenteditable="true"], [contenteditable="true"], textarea');
       },
-      onEnter(event) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { shiftKey: true });
-        if (event.target.tagName === "TEXTAREA") {
-          insertTextareaNewline(event.target);
-        }
-      },
-      onCtrlEnter(event) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, {});
-        if (event.target.tagName === "TEXTAREA") {
-          const saveButton = document.querySelector('button[type="submit"]');
-          if (saveButton) saveButton.click();
-        }
-      },
+      submitSelectors: [
+        'button[aria-label*="送信"]',
+        'button[aria-label*="Send"]',
+        'button[type="submit"]',
+      ],
     },
 
     "gemini.google.com": {
-      shouldHandle(event) {
-        const isQlEditor = event.target.tagName === "DIV" &&
-          event.target.classList.contains("ql-editor") &&
-          event.target.contentEditable === "true";
-        const isTextarea = event.target.tagName === "TEXTAREA";
-        const isShiftEnter = event.shiftKey && isEnterKey(event);
-        return (isQlEditor || isTextarea) && !isShiftEnter;
+      resolveTarget(el) {
+        return resolveEditable(
+          el,
+          '.ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], [contenteditable="true"], textarea'
+        );
       },
-      onEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { shiftKey: true });
-      },
-      onCtrlEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, {});
-      },
+      submitSelectors: [
+        "button.send-button",
+        'button[aria-label*="プロンプトを送信"]',
+        'button[aria-label*="送信"]',
+        'button[aria-label*="Send"]',
+      ],
     },
 
     "copilot.microsoft.com": {
-      shouldHandle(event) {
-        return event.target.tagName === "TEXTAREA";
+      resolveTarget(el) {
+        return resolveEditable(el, GENERIC_EDITABLE_SELECTORS);
       },
-      onEnter(event) {
-        event.stopPropagation();
-      },
+      submitSelectors: [
+        'button[data-testid="submit-button"]',
+        'button[aria-label*="送信"]',
+        'button[aria-label*="Submit"]',
+        'button[aria-label*="Send"]',
+        'button[type="submit"]',
+      ],
     },
 
     "m365.cloud.microsoft": {
-      shouldHandle(event) {
-        const url = window.location.href;
-        return url.startsWith("https://m365.cloud.microsoft/chat") &&
-          event.target.id === "m365-chat-editor-target-element";
+      resolveTarget(el, url) {
+        if (!url.startsWith("https://m365.cloud.microsoft/chat")) return null;
+        return resolveEditable(el, '#m365-chat-editor-target-element, [contenteditable="true"], textarea');
       },
-      onEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { shiftKey: true });
-      },
-      onCtrlEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { keyCode: 13 });
-      },
+      submitSelectors: [
+        'button[aria-label*="送信"]',
+        'button[aria-label*="Send"]',
+        'button[type="submit"]',
+      ],
     },
 
     "chat.deepseek.com": {
-      shouldHandle(event) {
-        return event.target.tagName === "TEXTAREA";
+      resolveTarget(el) {
+        return resolveEditable(el, GENERIC_EDITABLE_SELECTORS);
       },
-      onEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { shiftKey: true, keyCode: 13, composed: true });
-      },
-      onCtrlEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { keyCode: 13, composed: true });
-      },
+      submitSelectors: [
+        'div[role="button"][aria-disabled]',
+        'button[aria-label*="送信"]',
+        'button[aria-label*="Send"]',
+        'button[type="submit"]',
+      ],
     },
 
     "grok.com": {
-      shouldHandle(event) {
-        return event.target.tagName === "TEXTAREA" ||
-          (event.target.tagName === "DIV" && event.target.contentEditable === "true");
+      resolveTarget(el) {
+        return resolveEditable(el, GENERIC_EDITABLE_SELECTORS);
       },
-      onEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { shiftKey: true });
-      },
-      onCtrlEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, {});
-      },
+      submitSelectors: [
+        'button[type="submit"]',
+        'button[aria-label*="送信"]',
+        'button[aria-label*="Send"]',
+        'button[aria-label*="Submit"]',
+      ],
     },
 
-    "www.perplexity.ai": {
-      shouldHandle(event) {
-        return event.target.tagName === "DIV" && event.target.contentEditable === "true";
-      },
-      onEnter(event) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { shiftKey: true });
-      },
-      onCtrlEnter(event) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, {});
-      },
-    },
+    "perplexity.ai": PERPLEXITY_BEHAVIOR,
+    "www.perplexity.ai": PERPLEXITY_BEHAVIOR,
 
     "chat.mistral.ai": {
-      shouldHandle(event) {
-        return (event.target.tagName === "DIV" &&
-          event.target.classList.contains("ProseMirror") &&
-          event.target.contentEditable === "true") ||
-          event.target.tagName === "TEXTAREA";
+      resolveTarget(el) {
+        return resolveEditable(el, '.ProseMirror[contenteditable="true"], [contenteditable="true"], textarea');
       },
-      onEnter(event) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { shiftKey: true });
-      },
-      onCtrlEnter(event) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, {});
-      },
+      submitSelectors: [
+        'button[type="submit"]',
+        'button[aria-label*="送信"]',
+        'button[aria-label*="Send"]',
+      ],
     },
 
     "notebooklm.google.com": {
-      shouldHandle(event) {
-        return event.target.tagName === "TEXTAREA" && event.target.classList.contains("query-box-input");
+      resolveTarget(el) {
+        return resolveEditable(el, "textarea.query-box-input, query-box textarea");
       },
-      onEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { shiftKey: true });
-      },
-      onCtrlEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, {});
-        const submitButton = document.querySelector('query-box form button[type="submit"]');
-        if (submitButton) submitButton.click();
-      },
+      submitSelectors: [
+        'query-box form button[type="submit"]',
+        "button.submit-button",
+        'button[aria-label*="送信"]',
+        'button[aria-label*="Submit"]',
+      ],
     },
 
     "github.com": {
-      shouldHandle(event) {
-        const url = window.location.href;
-        return (url.startsWith("https://github.com/copilot") || url.startsWith("https://github.com/spark")) &&
-          event.target.tagName === "TEXTAREA";
+      resolveTarget(el, url) {
+        if (!url.startsWith("https://github.com/copilot") && !url.startsWith("https://github.com/spark")) {
+          return null;
+        }
+        return resolveEditable(el, GENERIC_EDITABLE_SELECTORS);
       },
-      onEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { shiftKey: true });
-      },
-      onCtrlEnter(event) {
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, {});
-      },
+      submitSelectors: [
+        'button[type="submit"]',
+        'button[aria-label*="Send"]',
+        'button[aria-label*="送信"]',
+      ],
     },
 
     "poe.com": {
-      shouldHandle(event) {
-        return event.target.tagName === "TEXTAREA";
+      resolveTarget(el) {
+        return resolveEditable(el, GENERIC_EDITABLE_SELECTORS);
       },
-      onEnter(event) {
-        event.stopPropagation();
-      },
+      submitSelectors: [
+        'button[class*="SendButton"]',
+        'button[aria-label*="Send"]',
+        'button[aria-label*="送信"]',
+        'button[type="submit"]',
+      ],
     },
 
     "v0.app": {
-      shouldHandle(event) {
-        return event.target.tagName === "TEXTAREA" ||
-          (event.target.tagName === "DIV" &&
-            event.target.classList.contains("ProseMirror") &&
-            event.target.contentEditable === "true");
+      resolveTarget(el) {
+        return resolveEditable(el, '.ProseMirror[contenteditable="true"], [contenteditable="true"], textarea');
       },
-      onEnter(event) {
-        if (event.target.tagName === "TEXTAREA") {
-          event.stopPropagation();
-        } else {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          dispatchEnter(event.target, { shiftKey: true });
-        }
-      },
-      onCtrlEnter(event) {
-        if (event.target.tagName === "DIV") {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          dispatchEnter(event.target, {});
-        }
-      },
+      submitSelectors: [
+        'button[data-testid="prompt-form-send-button"]',
+        'button[type="submit"]',
+        'button[aria-label*="Send"]',
+        'button[aria-label*="送信"]',
+      ],
     },
 
     "cursor.com": {
-      shouldHandle(event) {
-        const url = window.location.href;
-        return isCursorAgentsPath(url) &&
-          event.target.tagName === "DIV" &&
-          event.target.contentEditable === "true" &&
-          event.target.getAttribute("data-lexical-editor") === "true" &&
-          event.target.getAttribute("role") === "textbox";
+      resolveTarget(el, url) {
+        if (!isCursorAgentsPath(url)) return null;
+        return resolveEditable(
+          el,
+          '[contenteditable="true"][data-lexical-editor="true"][role="textbox"], [contenteditable="true"][role="textbox"], textarea'
+        );
       },
-      onEnter(event) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        dispatchEnter(event.target, { shiftKey: true });
-      },
-      onCtrlEnter(event) {
-        const button = findFormButton(event.target, 'button[type="submit"]:not([disabled])');
-        if (button) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          button.click();
-        }
-      },
+      submitSelectors: [
+        'button[type="submit"]',
+        'button[aria-label*="Send"]',
+        'button[aria-label*="送信"]',
+      ],
     },
   };
 
-  function handleCtrlEnter(event) {
-    if (event.isComposing || !event.isTrusted) return;
+  /**
+   * 送信ボタンを近傍コンテナ優先・ドキュメント全体の順で探索し、状態を返します。
+   */
+  function findSubmitButton(editable, selectors) {
+    const scope = editable.closest?.('form, [role="form"], query-box, main, .input-area') || null;
+    const roots = scope ? [scope, document] : [document];
+
+    for (const root of roots) {
+      for (const selector of selectors) {
+        const button = root.querySelector?.(selector);
+        if (!button) continue;
+        const isDisabled = Boolean(button.disabled) || button.getAttribute?.("aria-disabled") === "true";
+        return { status: isDisabled ? "disabled" : "enabled", button };
+      }
+    }
+    return { status: "not_found", button: null };
+  }
+
+  /**
+   * 素のEnter押下時：サイト側の送信リスナーを遮断し、改行を行います。
+   */
+  function handlePlainEnter(event, editable) {
+    event.stopImmediatePropagation();
+
+    if (editable.tagName === "TEXTAREA") {
+      // textareaではブラウザ標準の改行・スクロール・履歴動作を維持するためpreventDefaultしない
+      return;
+    }
+
+    event.preventDefault();
+    const notCancelled = dispatchEnter(editable, { shiftKey: true });
+    if (notCancelled && typeof document.execCommand === "function") {
+      document.execCommand("insertLineBreak");
+    }
+  }
+
+  /**
+   * Ctrl+Enter / Cmd+Enter押下時：送信ボタンを押下（未検出時のみ合成Enter）します。
+   */
+  function handleCtrlEnterSubmit(event, editable, behavior) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    const { status, button } = findSubmitButton(editable, behavior.submitSelectors || []);
+    if (status === "enabled" && button) {
+      button.click();
+      return;
+    }
+    if (status === "disabled") {
+      return;
+    }
+    dispatchEnter(editable, {});
+  }
+
+  function handleKeyDown(event) {
+    if (event.isComposing || event.keyCode === 229 || !event.isTrusted) return;
     if (!isEnterKey(event)) return;
+    if (event.shiftKey || event.altKey) return;
 
     const hostname = window.location.hostname;
     const behavior = SITE_BEHAVIORS[hostname];
-    if (!behavior || !behavior.shouldHandle(event)) return;
+    if (!behavior) return;
 
-    const isOnlyEnter = !event.ctrlKey && !event.metaKey;
-    const isCtrlEnter = event.ctrlKey || event.metaKey;
+    const el = getEventElement(event);
+    const editable = behavior.resolveTarget(el, window.location.href);
+    if (!editable) return;
 
-    if (isOnlyEnter && behavior.onEnter) {
-      behavior.onEnter(event);
-    } else if (isCtrlEnter && behavior.onCtrlEnter) {
-      behavior.onCtrlEnter(event);
+    const isCtrlOrMetaEnter = event.ctrlKey || event.metaKey;
+    if (isCtrlOrMetaEnter) {
+      handleCtrlEnterSubmit(event, editable, behavior);
+    } else {
+      handlePlainEnter(event, editable);
     }
   }
+
   // chrome.storage の設定に応じてリスナーを登録/解除
   let isEnabled = false;
 
   function enable() {
     if (!isEnabled) {
-      document.addEventListener("keydown", handleCtrlEnter, { capture: true });
+      window.addEventListener("keydown", handleKeyDown, { capture: true });
       isEnabled = true;
     }
   }
 
   function disable() {
     if (isEnabled) {
-      document.removeEventListener("keydown", handleCtrlEnter, { capture: true });
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
       isEnabled = false;
     }
   }
@@ -332,5 +356,4 @@
       }
     }
   });
-
 })();

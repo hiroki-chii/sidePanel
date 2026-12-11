@@ -62,19 +62,36 @@ test('opening a panel in an already fullscreen window supports exiting and handl
   assert.equal(h.button.disabled, false);
   assert.equal(h.notices.length, 1);
 });
-test('a saved Web View selection restores the tab and bookmark panels', () => {
-  const element = () => ({ classList: classes(), style: {}, replaceChildren() {} });
+test('a saved Web View or Bookmarks selection restores the split view and keeps presenter iframe alive', () => {
+  const element = () => ({ classList: classes(), style: {}, firstElementChild: null, append(child) { this.firstElementChild = child; } });
   const dom = Object.fromEntries(['navMain', 'navTools', 'navPresenter', 'navSummary', 'tabsPanel', 'bookmarksPanel', 'toolsPanel', 'summaryPanel', 'presenterPanel', 'addressBarContainer'].map(key => [key, element()]));
   const state = { activeTab: 'web', isSplitView: false };
   let saves = 0;
-  const context = { dom, state, applySplitView() {}, saveAppState() { saves++; } };
+  const context = {
+    dom,
+    state,
+    document: { createElement: tag => ({ tag }) },
+    applySplitView() {},
+    saveAppState() { saves++; }
+  };
   vm.runInNewContext(panelSource.match(/function switchTab\(tab\) \{[\s\S]*?\n\}/)[0] + "\nswitchTab('web');", context);
   assert.equal(state.activeTab, 'tabs');
   assert.equal(state.isSplitView, true);
   assert.equal(dom.tabsPanel.classList.contains('active'), true);
   assert.equal(dom.bookmarksPanel.classList.contains('active'), true);
   assert.equal(dom.addressBarContainer.style.display, 'flex');
-  assert.equal(saves, 1);
+
+  vm.runInNewContext(panelSource.match(/function switchTab\(tab\) \{[\s\S]*?\n\}/)[0] + "\nswitchTab('bookmarks');", context);
+  assert.equal(state.activeTab, 'tabs');
+  assert.equal(state.isSplitView, true);
+
+  vm.runInNewContext(panelSource.match(/function switchTab\(tab\) \{[\s\S]*?\n\}/)[0] + "\nswitchTab('presenter');", context);
+  const frame = dom.presenterPanel.firstElementChild;
+  assert.equal(frame.src, 'presenter/popup.html');
+
+  vm.runInNewContext(panelSource.match(/function switchTab\(tab\) \{[\s\S]*?\n\}/)[0] + "\nswitchTab('tools');", context);
+  assert.equal(dom.presenterPanel.firstElementChild, frame);
+  assert.equal(saves, 4);
 });
 test('Presenter Cursor follows the shared stored theme and subsequent changes', async () => {
   const root = { classList: classes() }, select = {};

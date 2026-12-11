@@ -2,7 +2,7 @@
 
 
 /* ===========================
-   繝ｪ繧ｻ繝�ヨ繝ｻ繝吶�繧ｹ
+   リセット・ベース
    =========================== */
 *,
 *::before,
@@ -26,7 +26,7 @@ body {
   min-height: 100vh;
 }
 
-/* 繧ｹ繧ｯ繝ｭ繝ｼ繝ｫ繝舌� */
+/* スクロールバー */
 ::-webkit-scrollbar {
   width: 5px;
 }
@@ -45,7 +45,7 @@ body {
 }
 
 /* ===========================
-   繝倥ャ繝繝ｼ繝ｻ繧ｿ繝悶リ繝薙ご繝ｼ繧ｷ繝ｧ繝ｳ
+   ヘッダー・タブナビゲーション
    =========================== */
 .header {
   position: sticky;
@@ -59,7 +59,7 @@ body {
   gap: var(--spacing-sm);
 }
 
-/* 繝壹繧ｸ繝翫ン繧ｲ繝ｼ繧ｷ繝ｧ繝ｳ */
+/* ページナビゲーション */
 .nav-bar {
   display: flex;
   align-items: center;
@@ -114,7 +114,7 @@ body {
 }
 
 /* ===========================
-   繧｢繝峨Ξ繧ｹ繝舌�
+   アドレスバー
    =========================== */
 .address-bar {
   display: flex;
@@ -192,30 +192,6 @@ body {
 
 .address-bar-btn.is-bookmarked .star-icon {
   fill: var(--warning);
-}
-
-.clear-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  border-radius: 50%;
-  transition: all var(--transition-fast);
-}
-
-.clear-btn:hover {
-  color: var(--text-primary);
-  background: var(--bg-hover);
-}
-
-.clear-btn svg {
-  width: 14px;
-  height: 14px;
 }
 
 /* サジェストドロップダウン */
@@ -306,7 +282,7 @@ body {
 }
 
 /* ===========================
-   繧ｳ繝ｳ繝�Φ繝�お繝ｪ繧｢
+   コンテンツエリア
    =========================== */
 .content {
   padding: 0 var(--spacing-sm);
@@ -323,7 +299,7 @@ body {
 }
 
 /* ===========================
-   蛻�牡陦ｨ遉ｺ繝｢繝ｼ繝�
+   分割表示モード
    =========================== */
 .content.split-mode {
   display: flex;
@@ -368,7 +344,6 @@ body {
 }
 
 .content.split-mode .panel {
-  display: none !important;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
@@ -378,7 +353,7 @@ body {
   flex-direction: column;
 }
 
-/* 蟷�ｒJS螟画焚縺ｧ蛻ｶ蠕｡ */
+/* 幅をJS変数で制御 */
 .content.split-mode #tabsPanel {
   width: var(--tabs-width, 50%) !important;
   flex: none !important;
@@ -389,7 +364,7 @@ body {
   flex: none !important;
 }
 
-/* 蛻�牡繝｢繝ｼ繝画凾縺ｯ繧ｿ繝悶→繝悶ャ繧ｯ繝槭�繧ｯ縺ｮ縺ｿ陦ｨ遉ｺ蟇ｾ雎｡ */
+/* 分割モード時はタブとブックマークのみ表示対象 */
 .content.split-mode #tabsPanel,
 .content.split-mode #bookmarksPanel {
   display: flex !important;
@@ -400,7 +375,7 @@ body {
   display: none !important;
 }
 
-/* 繝悶ャ繧ｯ繝槭�繧ｯ縺ｮ繝輔ぃ繝薙さ繝ｳ縺ｮ縺ｿ陦ｨ遉ｺ繝｢繝ｼ繝� */
+/* ブックマークのファビコンのみ表示モード */
 .content.split-mode #bookmarksPanel.favicon-only .bookmark-item-title,
 .content.split-mode #bookmarksPanel.favicon-only .bookmark-folder-name,
 .content.split-mode #bookmarksPanel.favicon-only .bookmark-folder-count,
@@ -429,7 +404,7 @@ body {
   padding: 8px 0;
 }
 
-/* 繧ｿ繝悶�繝輔ぃ繝薙さ繝ｳ縺ｮ縺ｿ陦ｨ遉ｺ繝｢繝ｼ繝� */
+/* タブのファビコンのみ表示モード */
 /* タブの表示モード切り替え */
 
 /* ミニマルモード (ファビコンのみ) */
@@ -484,7 +459,7 @@ body {
 
 .content.split-mode .tab-item-url {
   display: none;
-  /* 蟷�′迢ｭ縺�◆繧ゞRL縺ｯ髫�縺� */
+  /* 幅が狭いためURLは隠す */
 }
 
 .content.split-mode .bookmark-folder-header,
@@ -565,7 +540,7 @@ body {
 }
 
 /* ===========================
-   繧ｿ繝悶い繧､繝�Β
+   タブアイテム
    =========================== */
 .tab-item {
   display: flex;
@@ -688,15 +663,7 @@ body {
   height: 14px;
 }
 
-/* ピン留めバッジ（将来的な拡張用、現在はボタンに統合） */
-.tab-item .pin-badge {
-  width: 12px;
-  height: 12px;
-  flex-shrink: 0;
-  color: var(--warning);
-}
-
-/* 繝溘Η繝ｼ繝医さ繝ｳ繝医Ο繝ｼ繝ｫ */
+/* ミュートコントロール */
 .tab-item .mute-control {
   display: none;
   align-items: center;
@@ -705,12 +672,12 @@ body {
   padding-right: 2px;
 }
 
-/* 蜀咲函荳ｭ縺ｾ縺溘�繝溘Η繝ｼ繝井ｸｭ縺ｮ繧ｿ繝悶↓陦ｨ遉ｺ */
+/* 再生中またはミュート中のタブに表示 */
 .tab-item.show-mute .mute-control {
   display: flex;
 }
 
-/* 繝溘Η繝ｼ繝医�繧ｿ繝ｳ */
+/* ミュートボタン */
 .tab-item .mute-btn {
   display: flex;
   align-items: center;
@@ -734,7 +701,7 @@ body {
   color: var(--text-muted);
 }
 
-/* 繝溘Η繝ｼ繝井ｸｭ縺�縺悟�逕滉ｸｭ縺ｮ蝣ｴ蜷医�繧｢繝九Γ繝ｼ繧ｷ繝ｧ繝ｳ */
+/* ミュート中だが再生中の場合のアニメーション */
 .tab-item.muted-playing .mute-btn {
   color: var(--accent);
   animation: pulse-mute 1.5s infinite;
@@ -762,7 +729,7 @@ body {
 
 
 /* ===========================
-   繧ｦ繧｣繝ｳ繝峨え繧ｻ繝代Ξ繝ｼ繧ｿ繝ｼ
+   ウィンドウセパレーター
    =========================== */
 .window-separator {
   display: flex;
@@ -784,6 +751,13 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.5px;
   white-space: nowrap;
+}
+
+.window-separator-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .window-new-tab-btn {
@@ -824,7 +798,7 @@ body {
 }
 
 /* ===========================
-   繝悶ャ繧ｯ繝槭�繧ｯ繧｢繧､繝�Β
+   ブックマークアイテム
    =========================== */
 .bookmark-folder {
   margin-bottom: 2px;
@@ -993,7 +967,7 @@ body {
 }
 
 /* ===========================
-   遨ｺ迥ｶ諷�
+   空状態
    =========================== */
 .empty-state {
   display: flex;
@@ -1017,7 +991,7 @@ body {
 }
 
 /* ===========================
-   繝ｭ繝ｼ繝�ぅ繝ｳ繧ｰ
+   ローディング
    =========================== */
 .loading-skeleton {
   display: flex;
@@ -1064,7 +1038,7 @@ body {
 }
 
 /* ===========================
-   繧ｳ繝ｳ繝�く繧ｹ繝医Γ繝九Η繝ｼ
+   コンテキストメニュー
    =========================== */
 .context-menu {
   position: fixed;
@@ -1132,7 +1106,7 @@ body {
 }
 
 /* ===========================
-   繝医�繧ｹ繝磯夂衍
+   トースト通知
    =========================== */
 .toast {
   position: fixed;
@@ -1156,7 +1130,7 @@ body {
 }
 
 /* ===========================
-   險ｭ螳壹げ繝ｫ繝ｼ繝励�繝医げ繝ｫ繧ｹ繧､繝�メ
+   設定グループ・トグルスイッチ
    =========================== */
 .settings-group {
   display: flex;
@@ -1239,8 +1213,64 @@ input:checked+.toggle-slider:before {
   background-color: #fff;
 }
 
+/* ツールカテゴリセクション */
+.tool-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.tool-section-title {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0 2px;
+}
+
+.setting-item-sub {
+  margin-left: var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--bg-tertiary);
+}
+
+.setting-item.is-disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.tool-action-btn {
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--font-family);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+}
+
+.tool-action-btn:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.tool-action-btn.secondary {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+}
+
+.tool-action-btn.secondary:hover {
+  background: var(--bg-hover);
+}
+
 /* ===========================
-   繝悶ャ繧ｯ繝槭�繧ｯ 繝峨Λ繝�げ&繝峨Ο繝��
+   ブックマーク ドラッグ&ドロップ
    =========================== */
 .bookmark-item.dragging,
 .bookmark-folder.dragging {
@@ -1263,153 +1293,50 @@ input:checked+.toggle-slider:before {
   outline: 1px dashed var(--accent);
 }
 
-#voiceMode:hover {
-  border-color: var(--accent) !important;
-}
-
-#voiceMode:focus {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 2px var(--accent-glow);
-}
-
 /* ===========================
-   謚倥ｊ縺溘◆縺ｿ蜿ｯ閭ｽ縺ｪ繧ｻ繧ｯ繧ｷ繝ｧ繝ｳ
+   ページテキスト取得オプション・案内
    =========================== */
-.collapsible-header {
-  cursor: pointer;
-  transition: all var(--transition-base);
-  user-select: none;
-}
-
-.collapsible-header:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-hover);
-}
-
-.collapsible-header .chevron-icon {
-  width: 20px;
-  height: 20px;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.collapsible-group.open .chevron-icon {
-  transform: rotate(180deg);
-  transition: transform var(--transition-slow) ease;
-}
-
-.collapsible-header .chevron-icon {
-  transition: transform var(--transition-slow) ease;
-}
-
-.collapsible-group {
-  gap: 0 !important;
-}
-
-.collapsible-group.open .collapsible-header {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-  background: var(--bg-hover);
-  border-bottom-color: transparent;
-}
-
-.collapsible-content {
-  max-height: 0;
-  overflow: hidden;
-  transition: max-height var(--transition-slow) ease;
-}
-
-.collapsible-group.open .collapsible-content {
-  max-height: 800px;
-}
-
-/* ===========================
-   險ｭ螳壹ヱ繝阪Ν (Gemini API)
-   =========================== */
-.settings-panel {
-  margin: 0 var(--spacing-md) var(--spacing-sm);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  overflow: hidden;
-  animation: slideDown var(--transition-base) ease;
-}
-
-@keyframes slideDown {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.settings-panel-header {
+.summary-options {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: var(--bg-tertiary);
-  border-bottom: 1px solid var(--border);
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+}
+
+.summary-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--font-size-xs);
-  font-weight: 600;
   color: var(--text-secondary);
-}
-
-.settings-panel-header .close-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
   cursor: pointer;
-  padding: 2px;
-  display: flex;
-  border-radius: 4px;
+  user-select: none;
 }
 
-.settings-panel-header .close-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+.summary-checkbox input {
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
-.settings-panel-header .close-btn svg {
-  width: 14px;
-  height: 14px;
+.summary-stats {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
-.settings-panel-content {
-  padding: var(--spacing-md);
-}
-
-/* ===========================
-   隕∫ｴ�ヤ繝ｼ繝ｫ繝ｻ髻ｳ螢ｰ繝��繝ｫ蜈ｱ騾�
-   =========================== */
-#voiceMode:hover,
-#summaryMode:hover {
-  border-color: var(--accent) !important;
-}
-
-#voiceMode:focus,
-#summaryMode:focus {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 2px var(--accent-glow);
-}
-
-#summarizeBtn {
-  margin-top: 4px;
-}
-
-#summarizeBtn:active {
-  transform: scale(0.98);
+.summary-notice {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-subtle);
+  border: 1px solid var(--accent-glow);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
 }
 
 /* ===========================
-   繝槭�繧ｯ繝繧ｦ繝ｳ繝励Ξ繝薙Η繝ｼ繝ｻ蛻�崛繧ｿ繝�
+   マークダウンプレビュー・切替タブ
    =========================== */
 .output-container {
   display: flex;
@@ -1492,7 +1419,7 @@ input:checked+.toggle-slider:before {
   margin-bottom: 12px;
 }
 
-/* 繝ｪ繧ｹ繝医せ繧ｿ繧､繝ｫ縺ｮ譏守､ｺ逧�↑螳夂ｾｩ */
+/* リストスタイルの明示的な定義 */
 .markdown-body ul,
 .markdown-body ol {
   padding-left: 24px !important;
@@ -1527,7 +1454,7 @@ input:checked+.toggle-slider:before {
   margin-top: 8px;
 }
 
-/* 繧ｳ繝ｼ繝芽｡ｨ迴ｾ */
+/* コード表現 */
 .markdown-body code {
   padding: 0.2em 0.4em;
   margin: 0;
@@ -1556,7 +1483,7 @@ input:checked+.toggle-slider:before {
   white-space: pre;
 }
 
-/* 蠑慕畑 */
+/* 引用 */
 .markdown-body blockquote {
   padding: 0 1em;
   color: var(--text-secondary);
@@ -1567,7 +1494,7 @@ input:checked+.toggle-slider:before {
   padding: 8px 16px;
 }
 
-/* 繝��繝悶Ν */
+/* テーブル */
 .markdown-body table {
   display: block;
   width: 100%;
@@ -1593,33 +1520,6 @@ input:checked+.toggle-slider:before {
 
 .markdown-body table tr:nth-child(2n) {
   background-color: var(--bg-secondary);
-}
-
-/* ===========================
-   AI髻ｳ螢ｰ蜈･蜉帙�繝ｪ繝･繝ｼ繝�繧ｲ繝ｼ繧ｸ
-   =========================== */
-.voice-volume-gauge-container {
-  width: 120px;
-  height: 4px;
-  background: var(--bg-tertiary);
-  border-radius: 2px;
-  overflow: hidden;
-  position: relative;
-  margin: 4px 0;
-  transition: opacity var(--transition-base), transform var(--transition-base);
-}
-
-.voice-volume-gauge-container.hidden {
-  display: none;
-}
-
-.voice-volume-gauge-bar {
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--success));
-  transform: scaleX(0);
-  transform-origin: center;
-  transition: transform 0.1s ease-out;
 }
 
 /* ===========================
@@ -1662,6 +1562,30 @@ input:checked+.toggle-slider:before {
   color: var(--text-primary);
 }
 
+.modal-header .close-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: all var(--transition-fast);
+}
+
+.modal-header .close-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.modal-header .close-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
 .modal-body {
   padding: var(--spacing-lg);
   color: var(--text-secondary);
@@ -1670,6 +1594,55 @@ input:checked+.toggle-slider:before {
   white-space: pre-wrap;
   max-height: 70vh;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.modal-label {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.modal-input,
+.modal-select {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hover);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: var(--font-family);
+  font-size: var(--font-size-sm);
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.modal-input:focus,
+.modal-select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-glow);
+}
+
+.modal-error {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-hover);
+  color: var(--danger);
+  font-size: var(--font-size-xs);
 }
 
 .modal-footer {
@@ -1677,6 +1650,47 @@ input:checked+.toggle-slider:before {
   border-top: 1px solid var(--border);
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.modal-btn-primary,
+.modal-btn-secondary,
+.modal-btn-danger {
+  flex: none;
+  min-width: 76px;
+  border-style: solid;
+}
+
+.modal-btn-primary {
+  background-color: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.modal-btn-secondary {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+}
+
+.modal-btn-secondary:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+}
+
+.modal-btn-danger {
+  margin-right: auto;
+  background-color: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.modal-btn-danger:hover {
+  background-color: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
 }
 
 @keyframes fadeInModal {
@@ -1727,12 +1741,6 @@ input:checked+.toggle-slider:before {
 .setting-select:hover {
   border-color: var(--border-hover);
   background-color: var(--bg-hover);
-}
-
-.setting-number {
-  width: 80px;
-  padding: 4px 8px;
-  background-image: none;
 }
 
 .setting-select:focus {

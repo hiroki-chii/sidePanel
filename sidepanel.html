@@ -127,11 +127,18 @@
     <section id="bookmarksPanel" class="panel">
       <div class="window-separator">
         <span class="window-separator-label">FOLDER</span>
-        <button id="newFolderBtn" class="window-new-tab-btn" title="新しいフォルダを作成">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-        </button>
+        <div class="window-separator-actions">
+          <button id="toggleAllFoldersBtn" class="window-new-tab-btn" title="フォルダをすべて展開">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M7 15l5 5 5-5M7 9l5-5 5 5" />
+            </svg>
+          </button>
+          <button id="newFolderBtn" class="window-new-tab-btn" title="新しいフォルダを作成">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+        </div>
       </div>
       <div id="bookmarksList" class="list"></div>
       <div id="bookmarksEmpty" class="empty-state hidden">
@@ -144,102 +151,110 @@
 
     <!-- ツール一覧 -->
     <section id="toolsPanel" class="panel">
-      <!-- ツールの各アイテムを同レベルに指定して間隔を統一 -->
-
-
-      <div class="setting-item">
-        <div class="setting-info">
-          <div class="setting-title">X (Twitter) 右サイドバー非表示</div>
-          <div class="setting-desc">おすすめトレンド等を隠します</div>
+      <div class="tool-section">
+        <h3 class="tool-section-title">YouTube</h3>
+        <div class="setting-item">
+          <div class="setting-info">
+            <div class="setting-title">YouTube ミニプレイヤー</div>
+            <div class="setting-desc">スクロール時にフローティング再生します（ドラッグ移動・音量・速度対応）</div>
+          </div>
+          <div class="setting-controls">
+            <label class="toggle-switch">
+              <input type="checkbox" id="toggleMiniPlayer">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
         </div>
-        <label class="toggle-switch">
-          <input type="checkbox" id="toggleXSidebar">
-          <span class="toggle-slider"></span>
-        </label>
-      </div>
 
-      <div class="setting-item">
-        <div class="setting-info">
-          <div class="setting-title">YouTube Shorts 自動送り</div>
-          <div class="setting-desc">ショート動画終了時に自動で次へ進みます</div>
-        </div>
-        <label class="toggle-switch">
-          <input type="checkbox" id="toggleYtShortsAutoScroll">
-          <span class="toggle-slider"></span>
-        </label>
-      </div>
-
-      <div class="setting-item">
-        <div class="setting-info">
-          <div class="setting-title">YouTube ミニプレイヤー</div>
-          <div class="setting-desc">スクロール時に表示します</div>
-        </div>
-        <div class="setting-controls">
+        <div class="setting-item setting-item-sub" id="miniPlayerOnlyPlayingItem">
+          <div class="setting-info">
+            <div class="setting-title">再生中のみ起動</div>
+            <div class="setting-desc">一時停止中はスクロールしても自動表示しません</div>
+          </div>
           <label class="toggle-switch">
-            <input type="checkbox" id="toggleMiniPlayer">
+            <input type="checkbox" id="toggleMiniPlayerOnlyPlaying">
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-item">
+          <div class="setting-info">
+            <div class="setting-title">YouTube 横全画面表示</div>
+            <div class="setting-desc">右サイドバーを動画の下に配置します</div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="toggleYtSidebarBreakpoint">
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-item">
+          <div class="setting-info">
+            <div class="setting-title">YouTube Shorts 自動送り</div>
+            <div class="setting-desc">ショート動画終了時に自動で次へ進みます</div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="toggleYtShortsAutoScroll">
             <span class="toggle-slider"></span>
           </label>
         </div>
       </div>
 
-      <div class="setting-item">
-        <div class="setting-info">
-          <div class="setting-title">YouTube 横全画面表示</div>
-          <div class="setting-desc">右サイドバーを動画の下に配置します</div>
-        </div>
-        <label class="toggle-switch">
-          <input type="checkbox" id="toggleYtSidebarBreakpoint">
-          <span class="toggle-slider"></span>
-        </label>
-      </div>
-
-      <div class="setting-item">
-        <div class="setting-info">
-          <div class="setting-title">AIチャット誤送信防止</div>
-          <div class="setting-desc">Enterで改行、Ctrl+Enterで送信に変更します</div>
-        </div>
-        <label class="toggle-switch">
-          <input type="checkbox" id="toggleAiEnterGuard">
-          <span class="toggle-slider"></span>
-        </label>
-      </div>
-
-      <div class="setting-item">
-        <div class="setting-info">
-          <label for="caretModePosition" class="setting-title">入力モードの表示位置</label>
-          <div class="setting-desc">直前の入力から推定した「あ」「A」などをキャレットのそばに表示します</div>
-        </div>
-        <select id="caretModePosition" class="setting-select">
-          <option value="off">表示しない</option>
-          <option value="top">上</option>
-          <option value="bottom">下</option>
-          <option value="left">左</option>
-          <option value="right">右</option>
-        </select>
-      </div>
-
-      <div class="setting-item">
-        <div class="setting-info">
-          <label for="caretModeDelay" class="setting-title">入力モードの表示待機時間</label>
-          <div class="setting-desc">入力停止から表示まで（100〜5000ミリ秒）</div>
-        </div>
-        <div class="setting-controls">
-          <input id="caretModeDelay" class="setting-select setting-number" type="number" min="100" max="5000" step="100" value="700" required disabled>
-          <span>ms</span>
+      <div class="tool-section">
+        <h3 class="tool-section-title">X (Twitter)</h3>
+        <div class="setting-item">
+          <div class="setting-info">
+            <div class="setting-title">X (Twitter) 右サイドバー非表示</div>
+            <div class="setting-desc">おすすめトレンド等を隠して本文幅を広げます（サイドパネル表示中のみ有効）</div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="toggleXSidebar">
+            <span class="toggle-slider"></span>
+          </label>
         </div>
       </div>
 
-      <div class="setting-item">
-        <div class="setting-info">
-          <label for="externalSearchSuggestions" class="setting-title">Google の検索候補</label>
-          <div class="setting-desc">オンにすると、空白で区切った複数の検索語を入力中に Google へ送信します。URL は対象外です。</div>
+      <div class="tool-section">
+        <h3 class="tool-section-title">AIチャット</h3>
+        <div class="setting-item">
+          <div class="setting-info">
+            <div class="setting-title">AIチャット誤送信防止</div>
+            <div class="setting-desc">Enterで改行、Ctrl+Enterで送信（ChatGPT / Claude / Gemini 等14サイト対応）</div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="toggleAiEnterGuard">
+            <span class="toggle-slider"></span>
+          </label>
         </div>
-        <label class="toggle-switch">
-          <input type="checkbox" id="externalSearchSuggestions">
-          <span class="toggle-slider"></span>
-        </label>
       </div>
 
+      <div class="tool-section">
+        <h3 class="tool-section-title">検索・アドレスバー</h3>
+        <div class="setting-item">
+          <div class="setting-info">
+            <label for="externalSearchSuggestions" class="setting-title">Google の検索候補</label>
+            <div class="setting-desc">オンにすると、空白で区切った複数の検索語を入力中に Google へ送信します。URL は対象外です。</div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="externalSearchSuggestions">
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="tool-section">
+        <h3 class="tool-section-title">プレゼンカーソル</h3>
+        <div class="setting-item">
+          <div class="setting-info">
+            <div class="setting-title">プレゼンカーソル操作・詳細設定</div>
+            <div class="setting-desc">スポットライト、レーザー、手書きペン、ズームをWebページ上で使用します</div>
+          </div>
+          <div class="setting-controls">
+            <button type="button" id="openPresenterFromTools" class="tool-action-btn">操作パネル</button>
+            <button type="button" id="openPresenterOptionsBtn" class="tool-action-btn secondary">詳細設定</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="presenterPanel" class="panel" aria-label="プレゼンカーソル"></section>
@@ -247,10 +262,8 @@
 
     <!-- ページテキスト取得パネル -->
     <section id="summaryPanel" class="panel">
-      <div class="window-separator">
-      </div>
       <div
-        style="display: flex; flex-direction: column; gap: 12px; padding: 12px; height: calc(100% - 37px); box-sizing: border-box;">
+        style="display: flex; flex-direction: column; gap: 10px; padding: 12px; height: 100%; box-sizing: border-box;">
         <div style="display: flex; gap: 8px;">
           <button id="copyMdBtn" class="action-btn" title="ページ内容をMarkdown形式で取得"
             style="flex: 1; background-color: var(--accent); color: white; border-style: solid; border-color: var(--accent);">
@@ -271,6 +284,16 @@
             <span>HTML形式で取得</span>
           </button>
         </div>
+
+        <div class="summary-options">
+          <label class="summary-checkbox" title="本文エリア（article/main）を優先し、ナビゲーションやフッターを除外します">
+            <input type="checkbox" id="summaryPreferMain" checked>
+            <span>本文を優先抽出（選択時は選択範囲）</span>
+          </label>
+          <span id="summaryStats" class="summary-stats"></span>
+        </div>
+
+        <div id="summaryNotice" class="summary-notice hidden"></div>
 
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px;">
           <div id="summaryStatus" style="font-size: 12px; color: var(--text-muted); display: none; font-weight: 500;">
@@ -316,12 +339,12 @@
     </section>
   </main>
 
-  <!-- カスタムダイアログ (alertの代替) -->
+  <!-- カスタムモーダル (alert / confirm / prompt の統合代替) -->
   <div id="customModal" class="modal-overlay hidden">
-    <div class="modal-container">
+    <div class="modal-container" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <div class="modal-header">
         <span id="modalTitle">通知</span>
-        <button id="modalCloseBtn" class="close-btn">
+        <button type="button" id="modalCloseBtn" class="close-btn" aria-label="閉じる">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M18 6L6 18M6 6l12 12" />
           </svg>
@@ -329,10 +352,13 @@
       </div>
       <div class="modal-body">
         <div id="modalMessage"></div>
+        <form id="modalForm" class="modal-form hidden" novalidate></form>
+        <div id="modalError" class="modal-error hidden" role="alert"></div>
       </div>
       <div class="modal-footer">
-        <button id="modalOkBtn" class="action-btn"
-          style="flex: none; min-width: 80px; background-color: var(--accent); color: white; border-style: solid; border-color: var(--accent);">OK</button>
+        <button type="button" id="modalExtraBtn" class="action-btn modal-btn-danger hidden"></button>
+        <button type="button" id="modalCancelBtn" class="action-btn modal-btn-secondary hidden">キャンセル</button>
+        <button type="button" id="modalOkBtn" class="action-btn modal-btn-primary">OK</button>
       </div>
     </div>
   </div>

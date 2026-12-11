@@ -11,8 +11,7 @@
     "favicon",
     "storage",
     "scripting",
-    "activeTab",
-    "declarativeNetRequest"
+    "activeTab"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -59,12 +58,14 @@
     {
       "matches": [
         "*://chatgpt.com/*",
+        "*://chat.openai.com/*",
         "*://claude.ai/*",
         "*://gemini.google.com/*",
         "*://copilot.microsoft.com/*",
         "*://m365.cloud.microsoft/*",
         "*://chat.deepseek.com/*",
         "*://grok.com/*",
+        "*://perplexity.ai/*",
         "*://www.perplexity.ai/*",
         "*://chat.mistral.ai/*",
         "*://notebooklm.google.com/*",
@@ -77,16 +78,6 @@
         "content-ai.js"
       ],
       "run_at": "document_start"
-    },
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "content-caret-mode.js"
-      ],
-      "all_frames": true,
-      "run_at": "document_end"
     }
   ],
   "commands": {

@@ -215,9 +215,12 @@
 
   // === YouTube スクロール連動ミニプレイヤー ===
   let miniPlayerEnabled = false;
+  let miniPlayerOnlyWhenPlaying = true;
   let miniPlayerActive = false;
   let miniPlayerDismissed = false; // ✕ボタンで一時的に非表示にしたフラグ
   let miniPlayerSize = 'medium'; // small | medium | large | xlarge
+  let miniPlayerPosition = null; // { left, top } | null
+  let isPlayerOutOfView = false;
   let intersectionObserver = null;
   let playerPollTimer = null;
   let sentinelElement = null; // Observer監視用のセンチネル要素
@@ -225,9 +228,18 @@
   let originalVideoParent = null; // video要素の元の親
   let originalVideoNextSibling = null; // video要素の元の次兄弟
   let videoElement = null; // 移動対象のvideo要素
+  let observedVideoForPlay = null;
+  let videoPlayWhileHiddenHandler = null;
   let playPausePlayHandler = null;
   let playPausePauseHandler = null;
   let progressUpdateHandler = null;
+  let volumeChangeHandler = null;
+  let rateChangeHandler = null;
+  let windowResizeHandler = null;
+  let seekDragCleanup = null;
+  let moveDragCleanup = null;
+
+  const SPEED_STEPS = [1, 1.25, 1.5, 1.75, 2, 0.75];
 
   // サイズ定義マップ（width, height）
   const MINI_PLAYER_SIZES = {
@@ -261,6 +273,12 @@
                     width 0.3s ease, height 0.3s ease;
         transform: translateY(0);
         opacity: 1;
+        cursor: grab;
+        user-select: none;
+      }
+      #yt-ext-floating-player.yt-ext-dragging {
+        transition: none !important;
+        cursor: grabbing !important;
       }
       #yt-ext-floating-player video {
         position: absolute !important;
@@ -414,22 +432,76 @@
       #yt-ext-floating-player:hover .yt-ext-fp-progress-bar::after {
         transform: translateY(-50%) scale(1);
       }
-      /* 再生時間表示 */
-      .yt-ext-fp-time {
+      /* 下部コントロール行（再生時間＋音量・速度） */
+      .yt-ext-fp-bottom-row {
         position: absolute;
         bottom: 22px;
         left: 12px;
-        color: #fff;
-        font-family: 'Roboto', Arial, sans-serif;
-        font-size: 18px;
-        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+        right: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
         z-index: 2147483647;
-        pointer-events: none;
         opacity: 0;
         transition: opacity 0.2s ease;
+        pointer-events: none;
       }
-      #yt-ext-floating-player:hover .yt-ext-fp-time {
+      #yt-ext-floating-player:hover .yt-ext-fp-bottom-row,
+      #yt-ext-floating-player:focus-within .yt-ext-fp-bottom-row {
         opacity: 1;
+      }
+      .yt-ext-fp-time {
+        color: #fff;
+        font-family: 'Roboto', Arial, sans-serif;
+        font-size: 13px;
+        font-weight: 500;
+        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+        pointer-events: none;
+        white-space: nowrap;
+      }
+      .yt-ext-fp-right-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgba(0, 0, 0, 0.72);
+        pointer-events: auto;
+      }
+      .yt-ext-fp-inline-btn {
+        background: transparent;
+        border: none;
+        color: #fff;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 2px 4px;
+        border-radius: 4px;
+        font-family: 'Roboto', Arial, sans-serif;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1;
+        transition: background 0.15s ease;
+      }
+      .yt-ext-fp-inline-btn:hover {
+        background: rgba(255, 255, 255, 0.22);
+      }
+      .yt-ext-fp-inline-btn svg {
+        width: 16px;
+        height: 16px;
+      }
+      .yt-ext-fp-volume {
+        width: 60px;
+        height: 4px;
+        accent-color: #ff0000;
+        cursor: pointer;
+        margin: 0;
+      }
+      .yt-ext-fp-speed {
+        min-width: 34px;
+        text-align: center;
       }
     `;
     document.head.appendChild(style);
@@ -437,20 +509,25 @@
 
   function initMiniPlayer() {
     // 設定の読み込み
-    chrome.storage.local.get(['miniPlayerEnabled', 'miniPlayerSize'], (result) => {
-      miniPlayerEnabled = result.miniPlayerEnabled !== false; // デフォルト有効
-      miniPlayerSize = result.miniPlayerSize || 'medium';
-      if (miniPlayerEnabled) {
-        setupMiniPlayerOnNavigation();
+    chrome.storage.local.get(
+      ['miniPlayerEnabled', 'miniPlayerOnlyWhenPlaying', 'miniPlayerSize', 'miniPlayerPosition'],
+      (result) => {
+        miniPlayerEnabled = result.miniPlayerEnabled !== false; // デフォルト有効
+        miniPlayerOnlyWhenPlaying = result.miniPlayerOnlyWhenPlaying !== false; // デフォルトは再生中のみ起動
+        miniPlayerSize = result.miniPlayerSize || 'medium';
+        miniPlayerPosition = isValidPosition(result.miniPlayerPosition) ? result.miniPlayerPosition : null;
+        if (miniPlayerEnabled) {
+          setupMiniPlayerOnNavigation();
+        }
       }
-    });
+    );
 
     // 設定変更のリスン
     chrome.storage.onChanged.addListener((changes, namespace) => {
       if (namespace !== 'local') return;
 
       if (changes.miniPlayerEnabled !== undefined) {
-        miniPlayerEnabled = changes.miniPlayerEnabled.newValue;
+        miniPlayerEnabled = changes.miniPlayerEnabled.newValue !== false;
         if (miniPlayerEnabled) {
           setupMiniPlayerOnNavigation();
         } else {
@@ -459,10 +536,26 @@
         }
       }
 
+      if (changes.miniPlayerOnlyWhenPlaying !== undefined) {
+        miniPlayerOnlyWhenPlaying = changes.miniPlayerOnlyWhenPlaying.newValue !== false;
+        if (!miniPlayerOnlyWhenPlaying && miniPlayerEnabled && isWatchPage() && isPlayerOutOfView && !miniPlayerDismissed) {
+          activateMiniPlayer();
+        }
+      }
+
       // サイズ変更をリアルタイム反映
       if (changes.miniPlayerSize !== undefined) {
         miniPlayerSize = changes.miniPlayerSize.newValue || 'medium';
         applyMiniPlayerSize();
+        applyMiniPlayerPosition();
+      }
+
+      // 位置変更をリアルタイム反映
+      if (changes.miniPlayerPosition !== undefined) {
+        miniPlayerPosition = isValidPosition(changes.miniPlayerPosition.newValue)
+          ? changes.miniPlayerPosition.newValue
+          : null;
+        applyMiniPlayerPosition();
       }
     });
 
@@ -472,11 +565,17 @@
       deactivateMiniPlayer();
       teardownMiniPlayer();
       miniPlayerDismissed = false; // ページ遷移でフラグリセット
+      isPlayerOutOfView = false;
 
       if (miniPlayerEnabled) {
         setupMiniPlayerOnNavigation();
       }
     });
+  }
+
+  function isValidPosition(pos) {
+    return pos && typeof pos.left === 'number' && Number.isFinite(pos.left) &&
+      typeof pos.top === 'number' && Number.isFinite(pos.top);
   }
 
   // 現在のURLが /watch ページかどうかを判定
@@ -542,14 +641,17 @@
         for (const entry of entries) {
           if (entry.isIntersecting) {
             // プレイヤー位置が画面内に戻った → ミニプレイヤー解除＆フラグリセット
+            isPlayerOutOfView = false;
             deactivateMiniPlayer();
             miniPlayerDismissed = false;
           } else {
-            // プレイヤー位置が画面外 → ミニプレイヤー化
-            // ユーザーが✕で閉じた場合はスキップ
+            // プレイヤー位置が画面外 → 条件を満たせばミニプレイヤー化
+            isPlayerOutOfView = true;
             if (miniPlayerDismissed) break;
             const video = document.querySelector('#movie_player video');
-            if (video) {
+            if (!video) break;
+            bindVideoPlayWatcher(video);
+            if (!miniPlayerOnlyWhenPlaying || !video.paused) {
               activateMiniPlayer();
             }
           }
@@ -559,6 +661,30 @@
     );
 
     intersectionObserver.observe(sentinelElement);
+    const initialVideo = document.querySelector('#movie_player video');
+    if (initialVideo) bindVideoPlayWatcher(initialVideo);
+  }
+
+  // 画面外で一時停止から再生が始まったときにミニプレイヤーを自動起動する監視
+  function bindVideoPlayWatcher(video) {
+    if (!video || observedVideoForPlay === video) return;
+    unbindVideoPlayWatcher();
+    observedVideoForPlay = video;
+    videoPlayWhileHiddenHandler = () => {
+      if (!miniPlayerEnabled || !isWatchPage() || !isPlayerOutOfView || miniPlayerDismissed || miniPlayerActive) {
+        return;
+      }
+      activateMiniPlayer();
+    };
+    video.addEventListener('play', videoPlayWhileHiddenHandler);
+  }
+
+  function unbindVideoPlayWatcher() {
+    if (observedVideoForPlay && videoPlayWhileHiddenHandler) {
+      observedVideoForPlay.removeEventListener('play', videoPlayWhileHiddenHandler);
+    }
+    observedVideoForPlay = null;
+    videoPlayWhileHiddenHandler = null;
   }
 
   // 秒数を「分:秒」または「時間:分:秒」の形式にフォーマットする
@@ -658,10 +784,81 @@
       }
     });
 
-    // 再生時間表示用の要素を追加
+    // 下部行（再生時間表示＋音量・再生速度コントロール）
+    const bottomRow = document.createElement('div');
+    bottomRow.className = 'yt-ext-fp-bottom-row';
+
     const timeDisplay = document.createElement('div');
     timeDisplay.className = 'yt-ext-fp-time';
     timeDisplay.textContent = '0:00 / 0:00';
+
+    const rightControls = document.createElement('div');
+    rightControls.className = 'yt-ext-fp-right-controls';
+
+    // ミュート切替ボタン
+    const muteBtn = document.createElement('button');
+    muteBtn.className = 'yt-ext-fp-inline-btn yt-ext-fp-mute';
+    muteBtn.title = 'ミュート切替';
+
+    // 音量スライダー
+    const volumeSlider = document.createElement('input');
+    volumeSlider.type = 'range';
+    volumeSlider.className = 'yt-ext-fp-volume';
+    volumeSlider.min = '0';
+    volumeSlider.max = '1';
+    volumeSlider.step = '0.05';
+    volumeSlider.title = '音量';
+
+    const syncVolumeUI = () => {
+      const effectiveMuted = video.muted || video.volume === 0;
+      muteBtn.innerHTML = effectiveMuted
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+      muteBtn.title = effectiveMuted ? 'ミュート解除' : 'ミュート';
+      volumeSlider.value = video.muted ? '0' : String(video.volume);
+    };
+    syncVolumeUI();
+
+    muteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      video.muted = !video.muted;
+      if (!video.muted && video.volume === 0) {
+        video.volume = 0.5;
+      }
+      syncVolumeUI();
+    });
+
+    volumeSlider.addEventListener('input', (e) => {
+      e.stopPropagation();
+      const val = parseFloat(volumeSlider.value);
+      video.volume = val;
+      video.muted = val === 0;
+      syncVolumeUI();
+    });
+
+    // 再生速度ボタン
+    const speedBtn = document.createElement('button');
+    speedBtn.className = 'yt-ext-fp-inline-btn yt-ext-fp-speed';
+    speedBtn.title = '再生速度を変更';
+
+    const syncSpeedUI = () => {
+      speedBtn.textContent = `${video.playbackRate}x`;
+    };
+    syncSpeedUI();
+
+    speedBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = SPEED_STEPS.indexOf(video.playbackRate);
+      const nextRate = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
+      video.playbackRate = nextRate;
+      syncSpeedUI();
+    });
+
+    rightControls.appendChild(muteBtn);
+    rightControls.appendChild(volumeSlider);
+    rightControls.appendChild(speedBtn);
+    bottomRow.appendChild(timeDisplay);
+    bottomRow.appendChild(rightControls);
 
     // 再生バー (Progress Bar)
     const progressContainer = document.createElement('div');
@@ -699,31 +896,96 @@
       }
     };
 
-    let isDragging = false;
-    const onMouseMove = (e) => {
-      if (isDragging) {
-        setProgress(e);
-      }
+    let isDraggingSeek = false;
+    const onSeekMove = (e) => {
+      if (isDraggingSeek) setProgress(e);
     };
-    const onMouseUp = () => {
-      isDragging = false;
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
+    const onSeekUp = () => {
+      isDraggingSeek = false;
+      window.removeEventListener('mousemove', onSeekMove);
+      window.removeEventListener('mouseup', onSeekUp);
     };
+    seekDragCleanup = onSeekUp;
 
     progressContainer.addEventListener('mousedown', (e) => {
       e.stopPropagation();
-      isDragging = true;
+      isDraggingSeek = true;
       setProgress(e);
-      window.addEventListener('mousemove', onMouseMove);
-      window.addEventListener('mouseup', onMouseUp);
+      window.addEventListener('mousemove', onSeekMove);
+      window.addEventListener('mouseup', onSeekUp);
+    });
+
+    // ミニプレイヤー本体のドラッグ移動ロジック
+    let isMovingPlayer = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let originLeft = 0;
+    let originTop = 0;
+    let hasMoved = false;
+
+    const onMoveDrag = (e) => {
+      if (!isMovingPlayer || !floatingContainer) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      if (!hasMoved && Math.hypot(dx, dy) < 4) return;
+      hasMoved = true;
+      floatingContainer.classList.add('yt-ext-dragging');
+      const clamped = clampMiniPlayerPosition(originLeft + dx, originTop + dy);
+      floatingContainer.style.left = `${clamped.left}px`;
+      floatingContainer.style.top = `${clamped.top}px`;
+      floatingContainer.style.right = 'auto';
+      floatingContainer.style.bottom = 'auto';
+    };
+
+    const onEndMoveDrag = () => {
+      if (!isMovingPlayer) return;
+      isMovingPlayer = false;
+      window.removeEventListener('mousemove', onMoveDrag);
+      window.removeEventListener('mouseup', onEndMoveDrag);
+      if (floatingContainer) {
+        floatingContainer.classList.remove('yt-ext-dragging');
+        if (hasMoved) {
+          const rect = floatingContainer.getBoundingClientRect();
+          miniPlayerPosition = clampMiniPlayerPosition(rect.left, rect.top);
+          chrome.storage.local.set({ miniPlayerPosition });
+        }
+      }
+    };
+    moveDragCleanup = () => {
+      isMovingPlayer = false;
+      window.removeEventListener('mousemove', onMoveDrag);
+      window.removeEventListener('mouseup', onEndMoveDrag);
+    };
+
+    floatingContainer.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('.yt-ext-fp-btn, .yt-ext-fp-progress-container, .yt-ext-fp-right-controls')) {
+        return;
+      }
+      e.preventDefault();
+      const rect = floatingContainer.getBoundingClientRect();
+      isMovingPlayer = true;
+      hasMoved = false;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      originLeft = rect.left;
+      originTop = rect.top;
+      window.addEventListener('mousemove', onMoveDrag);
+      window.addEventListener('mouseup', onEndMoveDrag);
     });
 
     // ビデオの状態変化を監視
     playPausePlayHandler = updatePlayPauseIcon;
     playPausePauseHandler = updatePlayPauseIcon;
+    volumeChangeHandler = syncVolumeUI;
+    rateChangeHandler = syncSpeedUI;
     video.addEventListener('play', playPausePlayHandler);
     video.addEventListener('pause', playPausePauseHandler);
+    video.addEventListener('volumechange', volumeChangeHandler);
+    video.addEventListener('ratechange', rateChangeHandler);
+
+    windowResizeHandler = () => applyMiniPlayerPosition();
+    window.addEventListener('resize', windowResizeHandler);
 
     // video要素をフローティングコンテナに移動
     floatingContainer.appendChild(video);
@@ -732,11 +994,12 @@
     floatingContainer.appendChild(backBtn);
     floatingContainer.appendChild(playPauseBtn);
     floatingContainer.appendChild(progressContainer);
-    floatingContainer.appendChild(timeDisplay);
+    floatingContainer.appendChild(bottomRow);
     document.body.appendChild(floatingContainer);
 
-    // サイズを適用
+    // サイズと位置を適用
     applyMiniPlayerSize();
+    applyMiniPlayerPosition();
 
     // アニメーション開始
     requestAnimationFrame(() => {
@@ -753,11 +1016,20 @@
     if (!miniPlayerActive) return;
     miniPlayerActive = false;
 
+    if (seekDragCleanup) { seekDragCleanup(); seekDragCleanup = null; }
+    if (moveDragCleanup) { moveDragCleanup(); moveDragCleanup = null; }
+    if (windowResizeHandler) {
+      window.removeEventListener('resize', windowResizeHandler);
+      windowResizeHandler = null;
+    }
+
     // video要素を元の親に戻す
     if (videoElement && originalVideoParent) {
       if (playPausePlayHandler) videoElement.removeEventListener('play', playPausePlayHandler);
       if (playPausePauseHandler) videoElement.removeEventListener('pause', playPausePauseHandler);
       if (progressUpdateHandler) videoElement.removeEventListener('timeupdate', progressUpdateHandler);
+      if (volumeChangeHandler) videoElement.removeEventListener('volumechange', volumeChangeHandler);
+      if (rateChangeHandler) videoElement.removeEventListener('ratechange', rateChangeHandler);
 
       if (originalVideoNextSibling && originalVideoNextSibling.parentNode === originalVideoParent) {
         originalVideoParent.insertBefore(videoElement, originalVideoNextSibling);
@@ -776,20 +1048,55 @@
     videoElement = null;
     originalVideoParent = null;
     originalVideoNextSibling = null;
+    playPausePlayHandler = null;
+    playPausePauseHandler = null;
+    progressUpdateHandler = null;
+    volumeChangeHandler = null;
+    rateChangeHandler = null;
   }
 
   // フローティングコンテナにサイズを適用（リアルタイム変更対応）
   function applyMiniPlayerSize() {
     if (!floatingContainer) return;
 
-    const size = MINI_PLAYER_SIZES[miniPlayerSize] || MINI_PLAYER_SIZES.small;
+    const size = MINI_PLAYER_SIZES[miniPlayerSize] || MINI_PLAYER_SIZES.medium;
     if (!size) return;
     floatingContainer.style.setProperty('--yt-ext-fp-w', `${size.w}px`);
     floatingContainer.style.setProperty('--yt-ext-fp-h', `${size.h}px`);
   }
 
+  // ミニプレイヤー位置をビューポート内に収める
+  function clampMiniPlayerPosition(left, top) {
+    const size = MINI_PLAYER_SIZES[miniPlayerSize] || MINI_PLAYER_SIZES.medium;
+    const margin = 8;
+    const maxLeft = Math.max(margin, window.innerWidth - size.w - margin);
+    const maxTop = Math.max(margin, window.innerHeight - size.h - margin);
+    return {
+      left: Math.round(Math.max(margin, Math.min(maxLeft, left))),
+      top: Math.round(Math.max(margin, Math.min(maxTop, top)))
+    };
+  }
+
+  // 保存位置またはデフォルト位置を適用
+  function applyMiniPlayerPosition() {
+    if (!floatingContainer) return;
+    if (isValidPosition(miniPlayerPosition)) {
+      const clamped = clampMiniPlayerPosition(miniPlayerPosition.left, miniPlayerPosition.top);
+      floatingContainer.style.left = `${clamped.left}px`;
+      floatingContainer.style.top = `${clamped.top}px`;
+      floatingContainer.style.right = 'auto';
+      floatingContainer.style.bottom = 'auto';
+    } else {
+      floatingContainer.style.left = '';
+      floatingContainer.style.top = '';
+      floatingContainer.style.right = '24px';
+      floatingContainer.style.bottom = '24px';
+    }
+  }
+
   // 監視を完全に停止
   function teardownMiniPlayer() {
+    unbindVideoPlayWatcher();
     if (intersectionObserver) {
       intersectionObserver.disconnect();
       intersectionObserver = null;

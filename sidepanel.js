@@ -17,10 +17,11 @@ const _sidePanelPort = chrome.runtime.connect({ name: 'sidepanel' });
 const SYSTEM_PAGE_PATTERN = /^(chrome|edge|about|chrome-extension):/i;
 
 const state = {
-  activeTab: 'tabs', // 'tabs' | 'bookmarks' | 'tools' | 'summary' | 'presenter'
+  activeTab: 'tabs', // 'tabs' | 'tools' | 'summary' | 'presenter'
   tabs: [],
   bookmarks: [],
   openFolderIds: new Set(), // ユーザーが展開したブックマークフォルダのID
+  lastBookmarkFolderId: '1', // 直近で保存先に選んだフォルダID
   isSplitView: true,        // タブとブックマークを同時に表示するモード
   splitRatio: 50,           // 分割表示時の左右の比率 (0-100)
   theme: 'system',          // 'light' | 'dark' | 'system'
@@ -51,6 +52,7 @@ const dom = {
   splitResizer: document.getElementById('splitResizer'),
   addressSuggestions: document.getElementById('addressSuggestions'),
   newFolderBtn: document.getElementById('newFolderBtn'),
+  toggleAllFoldersBtn: document.getElementById('toggleAllFoldersBtn'),
   addressBarContainer: document.getElementById('addressBarContainer'),
   navFullscreen: document.getElementById('navFullscreen'),
   navPresenter: document.getElementById('navPresenter'),
@@ -369,7 +371,7 @@ function applyTheme() {
 // ===========================
 
 function switchTab(tab) {
-  if (!['tabs', 'bookmarks', 'tools', 'summary', 'presenter'].includes(tab)) tab = 'tabs';
+  if (!['tabs', 'tools', 'summary', 'presenter'].includes(tab)) tab = 'tabs';
   state.activeTab = tab;
   state.isSplitView = !['tools', 'summary', 'presenter'].includes(tab);
 
@@ -392,8 +394,6 @@ function switchTab(tab) {
     frame.title = 'プレゼンカーソルの操作';
     frame.src = 'presenter/popup.html';
     dom.presenterPanel.append(frame);
-  } else if (tab !== 'presenter') {
-    dom.presenterPanel.replaceChildren();
   }
 
   if (dom.addressBarContainer) {
@@ -617,42 +617,223 @@ function setupAddressSuggestions() {
 // ブックマーク操作
 // ===========================
 
+/**
+ * IDからブックマークノードを検索して返します。
+ */
+function findBookmarkNodeById(id, nodes = state.bookmarks) {
+  for (const node of nodes || []) {
+    if (node.id === id) return node;
+    if (node.children) {
+      const found = findBookmarkNodeById(id, node.children);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * フォルダ選択UI向けに、階層付きのフォルダ一覧を返します。
+ */
+function getBookmarkFolders(nodes = state.bookmarks, depth = 0) {
+  const folders = [];
+  for (const node of nodes || []) {
+    if (!node.children) continue;
+    if (node.id !== '0') {
+      const indent = depth > 1 ? `${'　'.repeat(depth - 1)}└ ` : '';
+      folders.push({ id: node.id, label: `${indent}${node.title || 'フォルダ'}` });
+    }
+    folders.push(...getBookmarkFolders(node.children, depth + 1));
+  }
+  return folders;
+}
+
+/**
+ * フォルダ一覧から有効な保存先フォルダIDを決定します。
+ */
+function resolveDefaultFolderId(folders, preferredId) {
+  if (preferredId && folders.some(f => f.id === preferredId)) return preferredId;
+  return folders[0]?.id || '1';
+}
+
 function setupBookmarkAction() {
   dom.bookmarkPageBtn?.addEventListener('click', async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.url) return;
+    if (!tab?.url || SYSTEM_PAGE_PATTERN.test(tab.url)) return;
 
     try {
       const bookmarks = await chrome.bookmarks.search({ url: tab.url });
       if (bookmarks.length > 0) {
-        await chrome.bookmarks.remove(bookmarks[0].id);
-        showToast('ブックマークから削除しました');
-      } else {
-        await chrome.bookmarks.create({ parentId: '1', title: tab.title, url: tab.url });
-        showToast('ブックマークに追加しました');
+        await editBookmarkItem(bookmarks[0].id, { allowDelete: true });
+        return;
       }
+
+      const folders = getBookmarkFolders();
+      const defaultParentId = resolveDefaultFolderId(folders, state.lastBookmarkFolderId);
+      const result = await showFormModal({
+        title: 'ブックマークに追加',
+        okText: '追加',
+        fields: [
+          { name: 'title', label: 'タイトル', type: 'text', value: tab.title || tab.url, required: true, placeholder: 'ページのタイトル' },
+          { name: 'parentId', label: '保存先フォルダ', type: 'select', value: defaultParentId, options: folders }
+        ]
+      });
+      if (!result || result.action !== 'ok') return;
+
+      const parentId = result.values.parentId || '1';
+      await chrome.bookmarks.create({ parentId, title: result.values.title, url: tab.url });
+      state.lastBookmarkFolderId = parentId;
+      saveAppState();
+      showToast('ブックマークに追加しました');
       updateBookmarkButton(tab.url);
       loadBookmarks();
     } catch (error) {
-      console.error('Bookmark toggle error:', error);
+      console.error('Bookmark action error:', error);
+      showToast('ブックマークの操作に失敗しました');
     }
   });
 }
 
 function setupBookmarkFolderActions() {
   dom.newFolderBtn?.addEventListener('click', () => createBookmarkFolder());
+  dom.toggleAllFoldersBtn?.addEventListener('click', () => toggleAllBookmarkFolders());
+}
+
+/**
+ * ブックマークフォルダをすべて展開、またはすべて折りたたみます。
+ */
+function toggleAllBookmarkFolders() {
+  const folders = getBookmarkFolders();
+  if (folders.length === 0) return;
+
+  if (state.openFolderIds.size > 0) {
+    state.openFolderIds.clear();
+  } else {
+    folders.forEach(f => state.openFolderIds.add(f.id));
+  }
+  renderBookmarks();
+  saveAppState();
+  updateToggleAllFoldersButton();
+}
+
+function updateToggleAllFoldersButton() {
+  if (!dom.toggleAllFoldersBtn) return;
+  const hasOpen = state.openFolderIds.size > 0;
+  dom.toggleAllFoldersBtn.title = hasOpen ? 'フォルダをすべて折りたたむ' : 'フォルダをすべて展開';
 }
 
 async function createBookmarkFolder(parentId = '1') {
-  const name = prompt('新しいフォルダの名前を入力してください:', '新規フォルダ');
-  if (name === null) return;
+  const result = await showFormModal({
+    title: '新規フォルダ',
+    okText: '作成',
+    fields: [
+      { name: 'title', label: 'フォルダ名', type: 'text', value: '新規フォルダ', required: true, placeholder: 'フォルダ名を入力' }
+    ]
+  });
+  if (!result || result.action !== 'ok') return;
 
   try {
-    await chrome.bookmarks.create({ parentId, title: name || '新規フォルダ' });
+    await chrome.bookmarks.create({ parentId, title: result.values.title });
+    state.openFolderIds.add(parentId);
+    saveAppState();
     showToast('フォルダを作成しました');
   } catch (error) {
     showToast('フォルダの作成に失敗しました');
   }
+}
+
+/**
+ * ブックマーク項目（タイトル・URL・保存先フォルダ）を編集します。
+ */
+async function editBookmarkItem(id, { allowDelete = false } = {}) {
+  const [node] = await chrome.bookmarks.get(id).catch(() => []);
+  if (!node || !node.url) return;
+
+  const folders = getBookmarkFolders();
+  const result = await showFormModal({
+    title: 'ブックマークを編集',
+    okText: '保存',
+    extraText: allowDelete ? '削除' : '',
+    fields: [
+      { name: 'title', label: 'タイトル', type: 'text', value: node.title || '', required: true, placeholder: 'タイトルを入力' },
+      { name: 'url', label: 'URL', type: 'url', value: node.url || '', required: true, placeholder: 'https://...' },
+      { name: 'parentId', label: 'フォルダ', type: 'select', value: resolveDefaultFolderId(folders, node.parentId), options: folders }
+    ]
+  });
+  if (!result) return;
+
+  if (result.action === 'extra') {
+    await handleBookmarkDelete(id, node.url);
+    return;
+  }
+  if (result.action !== 'ok') return;
+
+  try {
+    const { title, url, parentId } = result.values;
+    if (title !== node.title || url !== node.url) {
+      await chrome.bookmarks.update(id, { title, url });
+    }
+    if (parentId && parentId !== node.parentId) {
+      await chrome.bookmarks.move(id, { parentId });
+      state.lastBookmarkFolderId = parentId;
+      saveAppState();
+    }
+    showToast('ブックマークを更新しました');
+    refreshBookmarkUI();
+  } catch (error) {
+    console.error('Bookmark edit error:', error);
+    showToast('ブックマークの更新に失敗しました');
+  }
+}
+
+/**
+ * ブックマークフォルダの名前を変更します。
+ */
+async function renameBookmarkFolder(id) {
+  const [node] = await chrome.bookmarks.get(id).catch(() => []);
+  if (!node || node.url || node.parentId === '0') return;
+
+  const result = await showFormModal({
+    title: 'フォルダ名を変更',
+    okText: '保存',
+    fields: [
+      { name: 'title', label: 'フォルダ名', type: 'text', value: node.title || '', required: true, placeholder: 'フォルダ名を入力' }
+    ]
+  });
+  if (!result || result.action !== 'ok') return;
+
+  try {
+    await chrome.bookmarks.update(id, { title: result.values.title });
+    showToast('フォルダ名を変更しました');
+  } catch (error) {
+    console.error('Folder rename error:', error);
+    showToast('フォルダ名の変更に失敗しました');
+  }
+}
+
+/**
+ * フォルダ直下のブックマークをすべて新しいタブで開きます。
+ */
+async function openAllBookmarksInFolder(id) {
+  const [subtree] = await chrome.bookmarks.getSubTree(id).catch(() => []);
+  const items = (subtree?.children || []).filter(c => c.url);
+  if (items.length === 0) {
+    showToast('このフォルダに開けるブックマークがありません');
+    return;
+  }
+
+  if (items.length >= 10) {
+    const ok = await showConfirm({
+      title: 'すべて開く',
+      message: `${items.length} 件のブックマークを新しいタブで開きますか？`,
+      okText: 'すべて開く'
+    });
+    if (!ok) return;
+  }
+
+  for (const item of items) {
+    await chrome.tabs.create({ url: item.url, active: false });
+  }
+  showToast(`${items.length} 件のタブを開きました`);
 }
 
 async function updateBookmarkButton(url) {
@@ -670,7 +851,7 @@ async function updateBookmarkButton(url) {
   const bookmarks = await chrome.bookmarks.search({ url });
   const isBookmarked = bookmarks.length > 0;
   dom.bookmarkPageBtn.classList.toggle('is-bookmarked', isBookmarked);
-  dom.bookmarkPageBtn.title = isBookmarked ? 'ブックマークを削除' : 'ブックマークに追加';
+  dom.bookmarkPageBtn.title = isBookmarked ? 'ブックマークを編集・削除' : 'ブックマークに追加';
 }
 
 function updateAddressBar() {
@@ -852,6 +1033,7 @@ function renderBookmarks() {
 
   bindFaviconErrorHandlers(dom.bookmarksList);
   bindBookmarkEvents();
+  updateToggleAllFoldersButton();
 }
 
 function renderBookmarkNode(node) {
@@ -906,6 +1088,7 @@ function bindBookmarkEvents() {
       const isOpen = folder.classList.toggle('open');
       if (isOpen) state.openFolderIds.add(id);
       else state.openFolderIds.delete(id);
+      updateToggleAllFoldersButton();
       saveAppState();
     });
 
@@ -1171,14 +1354,25 @@ function showBookmarkContextMenu(e, id, url) {
     items.push(
       { label: '新しいタブ', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>', action: () => chrome.tabs.create({ url }) },
       { label: 'URLコピー', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>', action: () => { navigator.clipboard.writeText(url); showToast('URLコピー完了'); } },
-      { divider: true }
+      { label: '編集', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>', action: () => editBookmarkItem(id) },
+      { divider: true },
+      { label: '削除', className: 'danger', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>', action: () => handleBookmarkDelete(id, url) }
     );
   } else {
-    items.push({ label: '新規フォルダ', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14" /></svg>', action: () => createBookmarkFolder(id) });
+    const folderNode = findBookmarkNodeById(id);
+    items.push(
+      { label: '新規フォルダ', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14" /></svg>', action: () => createBookmarkFolder(id) },
+      { label: 'すべて新しいタブで開く', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>', action: () => openAllBookmarksInFolder(id) }
+    );
+    if (folderNode && folderNode.parentId !== '0') {
+      items.push(
+        { label: '名前を変更', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>', action: () => renameBookmarkFolder(id) },
+        { divider: true },
+        { label: '削除', className: 'danger', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>', action: () => handleBookmarkDelete(id, null) }
+      );
+    }
   }
 
-  items.push({ label: '削除', className: 'danger', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>', action: () => handleBookmarkDelete(id, url) });
-  
   renderContextMenu(e, items);
 }
 
@@ -1190,6 +1384,7 @@ async function saveAppState() {
   try {
     await chrome.storage.local.set({
       openFolderIds: [...state.openFolderIds],
+      lastBookmarkFolderId: state.lastBookmarkFolderId,
       activeTab: state.activeTab,
       isSplitView: state.isSplitView,
       splitRatio: state.splitRatio,
@@ -1200,8 +1395,9 @@ async function saveAppState() {
 
 async function loadAppState() {
   try {
-    const res = await chrome.storage.local.get(['openFolderIds', 'activeTab', 'isSplitView', 'splitRatio', 'theme']);
+    const res = await chrome.storage.local.get(['openFolderIds', 'lastBookmarkFolderId', 'activeTab', 'isSplitView', 'splitRatio', 'theme']);
     if (res.openFolderIds) state.openFolderIds = new Set(res.openFolderIds);
+    if (res.lastBookmarkFolderId) state.lastBookmarkFolderId = res.lastBookmarkFolderId;
     if (res.activeTab) state.activeTab = res.activeTab;
     if (res.isSplitView !== undefined) state.isSplitView = res.isSplitView;
     if (res.splitRatio !== undefined) state.splitRatio = res.splitRatio;
@@ -1238,23 +1434,212 @@ function showToast(message) {
   setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 2000);
 }
 
-function showAlert(message, title = '通知') {
-  const modal = document.getElementById('customModal');
-  const titleEl = document.getElementById('modalTitle');
-  const messageEl = document.getElementById('modalMessage');
-  if (!modal || !titleEl || !messageEl) return alert(message);
+// ===========================
+// カスタムモーダル (alert / confirm / form 共通)
+// ===========================
 
-  titleEl.textContent = title;
-  messageEl.textContent = message;
-  modal.classList.remove('hidden');
-}
+let modalSession = null;
 
 function setupCustomModal() {
   const modal = document.getElementById('customModal');
-  const close = () => modal?.classList.add('hidden');
-  document.getElementById('modalCloseBtn')?.addEventListener('click', close);
-  document.getElementById('modalOkBtn')?.addEventListener('click', close);
-  modal?.addEventListener('mousedown', (e) => { if (e.target === modal) close(); });
+  if (!modal) return;
+
+  const closeAsCancel = () => closeModal({ action: 'cancel' });
+  document.getElementById('modalCloseBtn')?.addEventListener('click', closeAsCancel);
+  document.getElementById('modalCancelBtn')?.addEventListener('click', closeAsCancel);
+  document.getElementById('modalExtraBtn')?.addEventListener('click', () => closeModal({ action: 'extra' }));
+  document.getElementById('modalOkBtn')?.addEventListener('click', submitModal);
+  document.getElementById('modalForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    submitModal();
+  });
+  modal.addEventListener('mousedown', (e) => {
+    if (e.target === modal) closeAsCancel();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modalSession) {
+      e.preventDefault();
+      closeAsCancel();
+    }
+  });
+}
+
+function closeModal(result) {
+  const modal = document.getElementById('customModal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  document.getElementById('modalForm')?.replaceChildren();
+  const errorEl = document.getElementById('modalError');
+  if (errorEl) {
+    errorEl.textContent = '';
+    errorEl.classList.add('hidden');
+  }
+  if (modalSession) {
+    const resolve = modalSession.resolve;
+    modalSession = null;
+    resolve(result);
+  }
+}
+
+function submitModal() {
+  if (!modalSession) return;
+  const { fields } = modalSession;
+  const form = document.getElementById('modalForm');
+  const errorEl = document.getElementById('modalError');
+
+  if (!fields || fields.length === 0) {
+    closeModal({ action: 'ok', values: {} });
+    return;
+  }
+
+  const values = {};
+  for (const field of fields) {
+    const input = form?.querySelector(`[name="${field.name}"]`);
+    const raw = input ? input.value : '';
+    const trimmed = field.type === 'select' ? raw : raw.trim();
+
+    if (field.required && !trimmed) {
+      if (errorEl) {
+        errorEl.textContent = `${field.label}を入力してください。`;
+        errorEl.classList.remove('hidden');
+      }
+      input?.focus();
+      return;
+    }
+
+    if (field.type === 'url' && trimmed) {
+      let valid = false;
+      if (URL.canParse(trimmed)) {
+        const parsed = new URL(trimmed);
+        valid = ['http:', 'https:', 'file:'].includes(parsed.protocol);
+      }
+      if (!valid) {
+        if (errorEl) {
+          errorEl.textContent = '有効なURL（https:// など）を入力してください。';
+          errorEl.classList.remove('hidden');
+        }
+        input?.focus();
+        return;
+      }
+    }
+
+    values[field.name] = trimmed;
+  }
+
+  closeModal({ action: 'ok', values });
+}
+
+function openModal({
+  title = '通知',
+  message = '',
+  okText = 'OK',
+  cancelText = '',
+  extraText = '',
+  fields = []
+}) {
+  const modal = document.getElementById('customModal');
+  const titleEl = document.getElementById('modalTitle');
+  const messageEl = document.getElementById('modalMessage');
+  const formEl = document.getElementById('modalForm');
+  const errorEl = document.getElementById('modalError');
+  const okBtn = document.getElementById('modalOkBtn');
+  const cancelBtn = document.getElementById('modalCancelBtn');
+  const extraBtn = document.getElementById('modalExtraBtn');
+
+  if (!modal || !titleEl || !messageEl || !formEl || !okBtn) {
+    return Promise.resolve({ action: 'cancel' });
+  }
+
+  // 先行するモーダルがあればキャンセル扱いで閉じる
+  if (modalSession) closeModal({ action: 'cancel' });
+
+  titleEl.textContent = title;
+  messageEl.textContent = message;
+  messageEl.classList.toggle('hidden', !message);
+
+  if (errorEl) {
+    errorEl.textContent = '';
+    errorEl.classList.add('hidden');
+  }
+
+  formEl.replaceChildren();
+  if (fields.length > 0) {
+    formEl.classList.remove('hidden');
+    fields.forEach((field) => {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'modal-field';
+
+      const label = document.createElement('label');
+      label.className = 'modal-label';
+      label.textContent = field.label;
+      const inputId = `modal-field-${field.name}`;
+      label.htmlFor = inputId;
+
+      let control;
+      if (field.type === 'select') {
+        control = document.createElement('select');
+        control.className = 'modal-select';
+        (field.options || []).forEach((opt) => {
+          const option = document.createElement('option');
+          option.value = opt.id;
+          option.textContent = opt.label;
+          control.appendChild(option);
+        });
+        if (field.value !== undefined) control.value = field.value;
+      } else {
+        control = document.createElement('input');
+        control.className = 'modal-input';
+        control.type = field.type || 'text';
+        control.value = field.value || '';
+        if (field.placeholder) control.placeholder = field.placeholder;
+      }
+      control.id = inputId;
+      control.name = field.name;
+
+      wrapper.append(label, control);
+      formEl.appendChild(wrapper);
+    });
+  } else {
+    formEl.classList.add('hidden');
+  }
+
+  okBtn.textContent = okText;
+  if (cancelBtn) {
+    cancelBtn.textContent = cancelText || 'キャンセル';
+    cancelBtn.classList.toggle('hidden', !cancelText);
+  }
+  if (extraBtn) {
+    extraBtn.textContent = extraText;
+    extraBtn.classList.toggle('hidden', !extraText);
+  }
+
+  modal.classList.remove('hidden');
+
+  return new Promise((resolve) => {
+    modalSession = { resolve, fields };
+    const firstInput = formEl.querySelector('input, select');
+    if (firstInput) {
+      requestAnimationFrame(() => {
+        firstInput.focus();
+        if (firstInput.select) firstInput.select();
+      });
+    } else {
+      requestAnimationFrame(() => okBtn.focus());
+    }
+  });
+}
+
+function showAlert(message, title = '通知') {
+  return openModal({ title, message, okText: 'OK' });
+}
+
+async function showConfirm({ title = '確認', message = '', okText = '実行', cancelText = 'キャンセル' }) {
+  const res = await openModal({ title, message, okText, cancelText });
+  return res?.action === 'ok';
+}
+
+function showFormModal({ title, message = '', okText = '保存', cancelText = 'キャンセル', extraText = '', fields = [] }) {
+  return openModal({ title, message, okText, cancelText, extraText, fields });
 }
 
 function escapeHTML(str) {
@@ -1299,7 +1684,12 @@ async function activateTab(tabId) {
 async function closeTab(tabId) { await chrome.tabs.remove(tabId).catch(console.error); }
 
 async function handleBookmarkDelete(id, url) {
-  if (!confirm(url ? 'ブックマークを削除しますか？' : 'フォルダを削除しますか？')) return;
+  const ok = await showConfirm({
+    title: '削除の確認',
+    message: url ? 'このブックマークを削除しますか？' : 'このフォルダと中のブックマークをすべて削除しますか？',
+    okText: '削除'
+  });
+  if (!ok) return;
   try {
     if (url) await chrome.bookmarks.remove(id);
     else await chrome.bookmarks.removeTree(id);
@@ -1317,20 +1707,17 @@ function loadToolsSettings() {
     { id: 'toggleYtShortsAutoScroll', key: 'autoScrollYtShorts', default: false },
     { id: 'toggleAiEnterGuard', key: 'aiEnterGuard', default: true },
     { id: 'toggleMiniPlayer', key: 'miniPlayerEnabled', default: true },
-    { id: 'miniPlayerSize', key: 'miniPlayerSize', default: 'small' },
-    { id: 'caretModePosition', key: 'caretModePosition', default: 'off' },
-    { id: 'caretModeDelay', key: 'caretModeDelay', default: 700 },
+    { id: 'toggleMiniPlayerOnlyPlaying', key: 'miniPlayerOnlyWhenPlaying', default: true },
     { id: 'externalSearchSuggestions', key: 'externalSearchSuggestions', default: false },
     { id: 'toggleYtSidebarBreakpoint', key: 'ytSidebarBreakpointEnabled', default: false }
   ];
 
-  const sizeSelect = document.getElementById('miniPlayerSize');
-  const caretPositionSelect = document.getElementById('caretModePosition');
-  const caretDelayInput = document.getElementById('caretModeDelay');
-  const updateCaretDelayState = () => {
-    caretDelayInput.disabled = caretPositionSelect.value === 'off';
+  const syncMiniPlayerSubState = (enabled) => {
+    const subToggle = document.getElementById('toggleMiniPlayerOnlyPlaying');
+    const subItem = document.getElementById('miniPlayerOnlyPlayingItem');
+    if (subToggle) subToggle.disabled = !enabled;
+    if (subItem) subItem.classList.toggle('is-disabled', !enabled);
   };
-  caretPositionSelect.addEventListener('change', updateCaretDelayState);
 
   chrome.storage.local.get(configs.reduce((acc, c) => ({ ...acc, [c.key]: c.default }), {}), (res) => {
     configs.forEach(c => {
@@ -1348,41 +1735,30 @@ function loadToolsSettings() {
       };
     });
 
-    // トグルOFF時はサイズセレクトを無効化
-    if (sizeSelect) sizeSelect.disabled = !res.miniPlayerEnabled;
-    updateCaretDelayState();
-
-    const toggle = document.getElementById('toggleMiniPlayer');
-    if (toggle && sizeSelect) {
-      toggle.addEventListener('change', () => {
-        sizeSelect.disabled = !toggle.checked;
-      });
-    }
+    syncMiniPlayerSubState(res.miniPlayerEnabled !== false);
+    document.getElementById('toggleMiniPlayer')?.addEventListener('change', (e) => {
+      syncMiniPlayerSubState(e.target.checked);
+    });
   });
 
-  // ストレージ変更を監視し、設定UIにリアルタイム反映する（ミニプレイヤーからのサイズ変更対応）
+  // プレゼンカーソル操作・詳細設定へのショートカットボタン
+  document.getElementById('openPresenterFromTools')?.addEventListener('click', () => switchTab('presenter'));
+  document.getElementById('openPresenterOptionsBtn')?.addEventListener('click', () => chrome.runtime.openOptionsPage());
+
+  // ストレージ変更を監視し、設定UIにリアルタイム反映する
   chrome.storage.onChanged.addListener((changes, namespace) => {
     if (namespace !== 'local') return;
 
-    if (changes.caretModePosition) {
-      caretPositionSelect.value = changes.caretModePosition.newValue || 'off';
-      updateCaretDelayState();
-    }
-
-    if (changes.caretModeDelay) {
-      document.getElementById('caretModeDelay').value = changes.caretModeDelay.newValue ?? 700;
-    }
-
-    if (changes.miniPlayerSize !== undefined) {
-      const el = document.getElementById('miniPlayerSize');
-      if (el) el.value = changes.miniPlayerSize.newValue || 'medium';
-    }
-
     if (changes.miniPlayerEnabled !== undefined) {
+      const enabled = changes.miniPlayerEnabled.newValue !== false;
       const toggle = document.getElementById('toggleMiniPlayer');
-      const el = document.getElementById('miniPlayerSize');
-      if (toggle) toggle.checked = changes.miniPlayerEnabled.newValue;
-      if (el) el.disabled = !changes.miniPlayerEnabled.newValue;
+      if (toggle) toggle.checked = enabled;
+      syncMiniPlayerSubState(enabled);
+    }
+
+    if (changes.miniPlayerOnlyWhenPlaying !== undefined) {
+      const subToggle = document.getElementById('toggleMiniPlayerOnlyPlaying');
+      if (subToggle) subToggle.checked = changes.miniPlayerOnlyWhenPlaying.newValue !== false;
     }
   });
 }
@@ -1390,18 +1766,15 @@ function loadToolsSettings() {
 function setupFeatures() {
   dom.navFeatures?.addEventListener('click', () => {
     const list = [
-      "・タブ管理＆検索：タブの切り替え、検索、ピン留め、ミュート操作、ドラッグ＆ドロップによる並べ替え",
-      "・ブックマーク：ツリー形式での表示、フォルダ管理、D&D並べ替え",
+      "・タブ管理：ウィンドウ別一覧、切り替え、ピン留め、ミュート、D&Dによる並べ替え・ウィンドウ切り離し",
+      "・ブックマーク：フォルダ保存先指定、タイトル/URL編集、すべて開く、一括展開/折りたたみ、D&D並べ替え",
       "・分割表示：タブとブックマークの同時表示、リサイザーによる比率調整",
-      "・アドレスバー：URL入力、タブ/ブックマーク/履歴からのサジェスト検索",
-      "・全画面表示：ブラウザウィンドウの全画面表示を切り替え",
+      "・アドレスバー：URL入力、タブ/ブックマーク/履歴（および任意のGoogle候補）サジェスト",
+      "・ページテキスト取得：本文優先・選択範囲対応のMarkdown構造変換、文字数/概算トークン表示",
+      "・YouTube強化：ドラッグ移動・音量/速度調整・再生時限定起動対応のミニプレイヤー、横全画面、Shorts自動送り",
+      "・X / AIチャット補助：X右サイドバー非表示（パネル表示中）、AIチャットEnter誤送信防止",
       "・プレゼンカーソル：スポットライト、レーザー、手書き、ズーム、クリック波紋、入力キー表示",
-      "・テーマ切替：ライト / ダーク / システム連動",
-      "・誤送信防止：AIチャット等でのEnter送信をガード",
-      "・YouTubeミニプレイヤー：スクロール連動のフローティング再生",
-      "・YouTubeサイドバー配置：右サイドバーを常に動画下に固定表示",
-      "・ページテキスト取得：Markdown/HTML形式での抽出とコピー",
-      "・入力モード表示：直前の入力から推定したモードをキャレットの上下左右に表示"
+      "・外観・表示：ライト / ダーク / システムテーマ連動、全画面表示トグル"
     ];
     showAlert(list.join("\n\n"), "機能一覧");
   });
@@ -1411,9 +1784,272 @@ function setupFeatures() {
 // ページテキスト取得 (Markdown/HTML)
 // ===========================
 
+/**
+ * テキストの文字数からLLM向けの概算トークン数を算出します。
+ */
+function estimateTokenCount(text) {
+  if (!text) return 0;
+  let asciiChars = 0;
+  let nonAsciiChars = 0;
+  for (const ch of text) {
+    if (ch.charCodeAt(0) <= 0x7f) asciiChars++;
+    else nonAsciiChars++;
+  }
+  return Math.max(1, Math.round(asciiChars / 4 + nonAsciiChars * 0.7));
+}
+
+/**
+ * 相対URLやリンク文字列を安全な http(s) 絶対URLへ解決します。
+ */
+function resolveSafeHttpUrl(rawUrl, baseUrl = '') {
+  if (!rawUrl) return '';
+  try {
+    const resolved = baseUrl ? new URL(rawUrl, baseUrl) : new URL(rawUrl);
+    if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
+      return resolved.href;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+/**
+ * パース済みDOMノードツリーを構造化Markdownテキストへ変換します。
+ */
+function serializeNodeToMarkdown(root, baseUrl = '') {
+  const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'iframe', 'template', 'button', 'input', 'select', 'textarea', 'object', 'embed']);
+
+  const collapseInline = (str) => str.replace(/[ \t\r\n]+/g, ' ');
+
+  const serializeChildren = (node, ctx) => {
+    let out = '';
+    for (const child of node.childNodes || []) {
+      out += serialize(child, ctx);
+    }
+    return out;
+  };
+
+  const serializeTable = (tableNode) => {
+    const rows = [];
+    const collectRows = (n) => {
+      for (const child of n.childNodes || []) {
+        if (child.nodeType !== 1) continue;
+        const tag = child.localName;
+        if (tag === 'tr') rows.push(child);
+        else if (['thead', 'tbody', 'tfoot'].includes(tag)) collectRows(child);
+      }
+    };
+    collectRows(tableNode);
+    if (rows.length === 0) return '';
+
+    const matrix = rows.map(tr => {
+      const cells = [];
+      for (const cell of tr.childNodes || []) {
+        if (cell.nodeType === 1 && (cell.localName === 'th' || cell.localName === 'td')) {
+          const text = serializeChildren(cell, { inPre: false, listDepth: 0 }).replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
+          cells.push(text);
+        }
+      }
+      return cells;
+    }).filter(r => r.length > 0);
+
+    if (matrix.length === 0) return '';
+    const colCount = Math.max(...matrix.map(r => r.length));
+    const padRow = (r) => Array.from({ length: colCount }, (_, i) => r[i] || '');
+    const header = padRow(matrix[0]);
+    const lines = [
+      `| ${header.join(' | ')} |`,
+      `| ${header.map(() => '---').join(' | ')} |`,
+      ...matrix.slice(1).map(r => `| ${padRow(r).join(' | ')} |`)
+    ];
+    return `\n\n${lines.join('\n')}\n\n`;
+  };
+
+  const serializeList = (listNode, ordered, depth) => {
+    let index = 1;
+    let out = '';
+    const indent = '  '.repeat(depth);
+    for (const child of listNode.childNodes || []) {
+      if (child.nodeType !== 1 || child.localName !== 'li') continue;
+      const prefix = ordered ? `${index++}. ` : '- ';
+      let textPart = '';
+      let nestedPart = '';
+      for (const liChild of child.childNodes || []) {
+        if (liChild.nodeType === 1 && (liChild.localName === 'ul' || liChild.localName === 'ol')) {
+          nestedPart += serialize(liChild, { inPre: false, listDepth: depth + 1 });
+        } else {
+          textPart += serialize(liChild, { inPre: false, listDepth: depth + 1 });
+        }
+      }
+      const cleanText = textPart.replace(/\n{2,}/g, '\n').trim().replace(/\n/g, `\n${indent}  `);
+      const cleanNested = nestedPart.replace(/^\n+|\n+$/g, '');
+      if (cleanText || cleanNested) {
+        out += `${indent}${prefix}${cleanText}`;
+        if (cleanNested) out += `\n${cleanNested}`;
+        out += '\n';
+      }
+    }
+    if (!out) return '';
+    return depth === 0 ? `\n\n${out}\n` : `\n${out}`;
+  };
+
+  function serialize(node, ctx = { inPre: false, listDepth: 0 }) {
+    if (!node) return '';
+    if (node.nodeType === 3) {
+      return ctx.inPre ? (node.data || '') : collapseInline(node.data || '');
+    }
+    if (node.nodeType !== 1) return '';
+
+    const tag = node.localName;
+    if (SKIP_TAGS.has(tag)) return '';
+
+    if (ctx.inPre) {
+      if (tag === 'br') return '\n';
+      return serializeChildren(node, ctx);
+    }
+
+    if (/^h[1-6]$/.test(tag)) {
+      const level = Number(tag[1]);
+      const content = serializeChildren(node, ctx).trim();
+      return content ? `\n\n${'#'.repeat(level)} ${content}\n\n` : '';
+    }
+
+    switch (tag) {
+      case 'br':
+        return '  \n';
+      case 'hr':
+        return '\n\n---\n\n';
+      case 'p': {
+        const content = serializeChildren(node, ctx).trim();
+        return content ? `\n\n${content}\n\n` : '';
+      }
+      case 'strong':
+      case 'b': {
+        const content = serializeChildren(node, ctx).trim();
+        return content ? `**${content}**` : '';
+      }
+      case 'em':
+      case 'i': {
+        const content = serializeChildren(node, ctx).trim();
+        return content ? `*${content}*` : '';
+      }
+      case 'del':
+      case 's': {
+        const content = serializeChildren(node, ctx).trim();
+        return content ? `~~${content}~~` : '';
+      }
+      case 'code': {
+        const content = (node.textContent || '').trim();
+        if (!content) return '';
+        const fence = content.includes('`') ? '``' : '`';
+        return `${fence}${content}${fence}`;
+      }
+      case 'pre': {
+        const codeChild = Array.from(node.childNodes || []).find(c => c.nodeType === 1 && c.localName === 'code');
+        const target = codeChild || node;
+        const className = target.getAttribute?.('class') || '';
+        const langMatch = className.match(/(?:language-|lang-)([a-z0-9_+-]+)/i);
+        const lang = langMatch ? langMatch[1] : '';
+        const rawCode = serializeChildren(target, { inPre: true, listDepth: 0 }).replace(/^\n+|\n+$/g, '');
+        return rawCode ? `\n\n\`\`\`${lang}\n${rawCode}\n\`\`\`\n\n` : '';
+      }
+      case 'blockquote': {
+        const inner = serializeChildren(node, ctx).trim();
+        if (!inner) return '';
+        const quoted = inner.split('\n').map(line => (line.trim() ? `> ${line}` : '>')).join('\n');
+        return `\n\n${quoted}\n\n`;
+      }
+      case 'ul':
+        return serializeList(node, false, ctx.listDepth);
+      case 'ol':
+        return serializeList(node, true, ctx.listDepth);
+      case 'table':
+        return serializeTable(node);
+      case 'a': {
+        const label = serializeChildren(node, ctx).trim();
+        const href = resolveSafeHttpUrl(node.getAttribute?.('href'), baseUrl);
+        if (!label) return href ? `<${href}>` : '';
+        return href ? `[${label}](${href})` : label;
+      }
+      case 'img': {
+        const alt = (node.getAttribute?.('alt') || '').trim();
+        const src = resolveSafeHttpUrl(node.getAttribute?.('src'), baseUrl);
+        if (src) return `![${alt}](${src})`;
+        return alt;
+      }
+      case 'div':
+      case 'section':
+      case 'article':
+      case 'main':
+      case 'header':
+      case 'footer':
+      case 'aside':
+      case 'figure':
+      case 'figcaption': {
+        const inner = serializeChildren(node, ctx).trim();
+        return inner ? `\n\n${inner}\n\n` : '';
+      }
+      default:
+        return serializeChildren(node, ctx);
+    }
+  }
+
+  return serialize(root)
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * HTML文字列をDOMParserで安全にパースし、Markdownへ変換します。
+ */
+function convertHtmlToMarkdown(html, baseUrl = '') {
+  if (!html) return '';
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  return serializeNodeToMarkdown(doc.body, baseUrl);
+}
+
+function updateSummaryStats() {
+  const area = document.getElementById('summaryResultArea');
+  const statsEl = document.getElementById('summaryStats');
+  if (!area || !statsEl) return;
+
+  const text = area.value;
+  if (!text) {
+    statsEl.textContent = '';
+    return;
+  }
+  const chars = text.length.toLocaleString();
+  const tokens = estimateTokenCount(text).toLocaleString();
+  statsEl.textContent = `${chars}文字 · 約${tokens}トークン`;
+}
+
+function showSummaryNotice(tabUrl, scope) {
+  const noticeEl = document.getElementById('summaryNotice');
+  if (!noticeEl) return;
+
+  const url = (tabUrl || '').toLowerCase();
+  const isYoutube = url.includes('youtube.com');
+  const isDynamic = ['x.com', 'twitter.com', 'chatgpt.com', 'claude.ai', 'gemini.google.com'].some(d => url.includes(d));
+
+  let message = '';
+  if (scope === 'selection') {
+    message = 'ページ上で選択中の範囲のみを抽出しました。';
+  } else if (isYoutube) {
+    message = 'YouTubeページで表示中のテキスト情報（タイトル・概要欄等）を取得しました。';
+  } else if (isDynamic) {
+    message = '動的サイトのため、スクロールして読み込み済みの範囲が取得対象になります。';
+  }
+
+  noticeEl.textContent = message;
+  noticeEl.classList.toggle('hidden', !message);
+}
+
 function setupSummaryTool() {
   const resultArea = document.getElementById('summaryResultArea');
   const statusDisplay = document.getElementById('summaryStatus');
+  const preferMainCheckbox = document.getElementById('summaryPreferMain');
   if (!resultArea) return;
 
   // コピー・クリア
@@ -1427,6 +2063,12 @@ function setupSummaryTool() {
     const preview = document.getElementById('summaryPreviewArea');
     if (preview) preview.innerHTML = '';
     if (statusDisplay) statusDisplay.style.display = 'none';
+    const noticeEl = document.getElementById('summaryNotice');
+    if (noticeEl) {
+      noticeEl.textContent = '';
+      noticeEl.classList.add('hidden');
+    }
+    updateSummaryStats();
 
     // プレビュータブを再表示して編集タブへ切り替え
     const previewTab = document.querySelector('.output-tab[data-group="summary"][data-mode="preview"]');
@@ -1437,28 +2079,43 @@ function setupSummaryTool() {
 
   // 取得ボタン (MD/HTML共通化)
   const exportContent = async (format) => {
-    if (!await checkSiteAndConfirm(resultArea, statusDisplay)) return;
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.url) return;
+
+    if (SYSTEM_PAGE_PATTERN.test(tab.url)) {
+      resultArea.value = '【制限】システムページでは実行できません。';
+      statusDisplay.textContent = 'エラー';
+      statusDisplay.style.display = 'block';
+      statusDisplay.style.color = 'var(--danger)';
+      updateSummaryStats();
+      return;
+    }
 
     statusDisplay.textContent = '取得中...';
     statusDisplay.style.display = 'block';
     statusDisplay.style.color = 'var(--text-muted)';
 
     try {
-      const data = await getActivePageData();
+      const preferMain = preferMainCheckbox ? preferMainCheckbox.checked : true;
+      const data = await getActivePageData(preferMain);
       if (!data) throw new Error('取得失敗');
 
       let output = '';
       if (format === 'md') {
-        if (!data.text || data.text.length < 20) throw new Error('内容不足');
-        output = `# ${data.title}\nURL: ${data.url}\n\n---\n\n${data.text}`;
+        const mdBody = convertHtmlToMarkdown(data.html, data.url) || data.text?.trim() || '';
+        if (!mdBody || mdBody.length < 10) throw new Error('内容不足');
+        output = `# ${data.title}\nURL: ${data.url}\n\n---\n\n${mdBody}`;
       } else {
-        if (!data.html) throw new Error('HTML取得失敗');
-        output = `<!-- Title: ${data.title} -->\n<!-- URL: ${data.url} -->\n\n${data.html}`;
+        const htmlBody = data.scope === 'selection' ? data.html : (data.fullHtml || data.html);
+        if (!htmlBody) throw new Error('HTML取得失敗');
+        output = `<!-- Title: ${data.title} -->\n<!-- URL: ${data.url} -->\n\n${htmlBody}`;
       }
 
       resultArea.value = output;
       resultArea.dataset.format = format;
-      
+      showSummaryNotice(data.url, data.scope);
+      updateSummaryStats();
+
       // HTML形式の時はプレビュー（表示）タブを非表示にし、編集タブへ切り替える
       const previewTab = document.querySelector('.output-tab[data-group="summary"][data-mode="preview"]');
       const editTab = document.querySelector('.output-tab[data-group="summary"][data-mode="edit"]');
@@ -1482,6 +2139,7 @@ function setupSummaryTool() {
       statusDisplay.textContent = 'エラー';
       statusDisplay.style.color = 'var(--danger)';
       resultArea.value = getFriendlyErrorMessage(e);
+      updateSummaryStats();
     }
   };
 
@@ -1489,7 +2147,7 @@ function setupSummaryTool() {
   document.getElementById('copyHtmlBtn')?.addEventListener('click', () => exportContent('html'));
 }
 
-async function getActivePageData() {
+async function getActivePageData(preferMain = true) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || SYSTEM_PAGE_PATTERN.test(tab.url)) {
     if (tab) throw new Error('SYSTEM_PAGE_RESTRICTED');
@@ -1498,12 +2156,65 @@ async function getActivePageData() {
 
   const [{ result }] = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
-    func: () => ({
-      title: document.title,
-      url: window.location.href,
-      text: document.body.innerText,
-      html: document.body.innerHTML
-    })
+    args: [preferMain],
+    func: (shouldPreferMain) => {
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) {
+        const box = document.createElement('div');
+        for (let i = 0; i < selection.rangeCount; i++) {
+          box.appendChild(selection.getRangeAt(i).cloneContents());
+        }
+        return {
+          title: document.title,
+          url: window.location.href,
+          scope: 'selection',
+          text: selection.toString(),
+          html: box.innerHTML,
+          fullHtml: box.innerHTML
+        };
+      }
+
+      let target = document.body;
+      let scope = 'full';
+
+      if (shouldPreferMain) {
+        const candidates = Array.from(document.querySelectorAll('article, main, [role="main"]'));
+        let best = null;
+        let bestLength = 0;
+        for (const el of candidates) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) continue;
+          const len = (el.innerText || '').trim().length;
+          if (len > bestLength) {
+            bestLength = len;
+            best = el;
+          }
+        }
+        if (best && bestLength >= 100) {
+          target = best;
+          scope = 'main';
+        }
+      }
+
+      const clone = target.cloneNode(true);
+      const noiseSelectors = [
+        'script', 'style', 'noscript', 'svg', 'template',
+        '[hidden]', '[aria-hidden="true"]'
+      ];
+      if (shouldPreferMain) {
+        noiseSelectors.push('nav', 'header', 'footer', 'aside', '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]', '[role="complementary"]');
+      }
+      clone.querySelectorAll(noiseSelectors.join(',')).forEach(el => el.remove());
+
+      return {
+        title: document.title,
+        url: window.location.href,
+        scope,
+        text: clone.innerText || target.innerText || '',
+        html: clone.innerHTML,
+        fullHtml: document.body.innerHTML
+      };
+    }
   });
   return result;
 }
@@ -1513,29 +2224,6 @@ function getFriendlyErrorMessage(err) {
   if (msg.includes('restricted')) return '【制限】システムページでは実行できません。';
   if (msg.includes('不足') || msg.includes('失敗')) return '【エラー】コンテンツを取得できませんでした。';
   return `【エラー】${err.message}`;
-}
-
-async function checkSiteAndConfirm(area, status) {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.url) return false;
-
-  if (SYSTEM_PAGE_PATTERN.test(tab.url)) {
-    area.value = '【制限】システムページです。';
-    status.textContent = 'エラー';
-    status.style.display = 'block';
-    status.style.color = 'var(--danger)';
-    return false;
-  }
-
-  const url = tab.url.toLowerCase();
-  const isYoutube = url.includes('youtube.com');
-  const isComplex = ['x.com', 'twitter.com', 'chatgpt.com', 'claude.ai', 'gemini.google.com'].some(d => url.includes(d));
-
-  let confirmMsg = null;
-  if (isYoutube) confirmMsg = "動画の内容ではなく、表示されているテキスト情報を取得します。続行しますか？";
-  else if (isComplex) confirmMsg = "動的コンテンツのページです。スクロールして全て読み込ませてから実行することをお勧めします。続行しますか？";
-
-  return !confirmMsg || window.confirm(confirmMsg);
 }
 
 const previewElements = new Set('p br hr h1 h2 h3 h4 h5 h6 blockquote ul ol li strong em del pre code table thead tbody tr th td a'.split(' '));
@@ -1622,5 +2310,8 @@ if (typeof marked !== 'undefined') {
 }
 
 // 共通イベント
-document.getElementById('summaryResultArea')?.addEventListener('input', updateMarkdownPreview);
+document.getElementById('summaryResultArea')?.addEventListener('input', () => {
+  updateMarkdownPreview();
+  updateSummaryStats();
+});
 setupOutputTabs();

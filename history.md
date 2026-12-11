@@ -106,3 +106,63 @@
   - **JS変更**: `content-youtube.js` 内で秒数を「分:秒」または「時間:分:秒」にフォーマットする `formatTime` 関数を実装。`activateMiniPlayer` で再生時間表示用の要素 `timeDisplay`（`.yt-ext-fp-time`）を動的に生成し、ミニプレイヤーに追加。`timeupdate` イベントで現在時刻と総再生時間（ライブ配信時は `LIVE`）をリアルタイム更新するロジックを導入。
   - **CSS変更**: `injectMiniPlayerStyles` 内に `.yt-ext-fp-time` のスタイル定義を追加。シークバーの上に配置し、ミニプレイヤーの他のコントロール同様にホバーしたときのみフェードイン（`opacity: 1`）する、プレミアムでスマートなUIデザインを実現。
 
+
+## 2026-12-11 09:52:00
+- **内容**: 入力モードの表示（Caret Mode）機能の削除
+- **詳細**:
+  - **ファイル削除**: キャレット付近に入力モードを表示するコンテンツスクリプト `content-caret-mode.js` を削除。
+  - **設定・UI削除**: `manifest.json` の `content_scripts` 登録、`sidepanel.html` の設定項目（`#caretModePosition` / `#caretModeDelay`）、`sidepanel.css` の `.setting-number`、`sidepanel.js` の設定同期処理と機能一覧表記、`README.md` の機能説明を削除。
+  - **ストレージクリーンアップ**: `background.js` の `onInstalled` 時に旧設定キー（`caretModePosition`, `caretModeDelay`）を `chrome.storage.local.remove` で削除するように追加し、`tests/security-migration.test.cjs` に検証項目を追加。
+
+
+
+## 2026-12-11 10:19:00
+- **内容**: UX向上のための追加機能提案と不要な既存機能の棚卸し
+- **詳細**:
+  - **現状分析**: `manifest.json`, `sidepanel.html`, `sidepanel.js`, `background.js`, `content.js`, `content-youtube.js`, `content-ai.js`, `presenter/*` を調査。
+  - **追加機能案**: タブのライブフィルタ/一括整理/タブグループ対応、ブックマークの編集・保存先フォルダ選択・モーダル統一、最近閉じたタブ復元/セッション保存、キーボード操作、ページテキスト取得の真のMarkdown変換・選択範囲抽出・文字数表示、YouTubeミニプレイヤーのドラッグ移動と再生時限定起動、設定の同期/エクスポートを提示。
+  - **不要・見直し候補**: ヘッダーの「機能一覧」ボタン、戻る/進む/再読み込み・全画面ボタン（Chrome標準との重複＋常時 `executeScript` 負荷）、アドレスバーのGoogle検索サジェスト、ページテキスト取得の「HTML形式で取得」、非コア機能群（X/YouTube/AI/プレゼンカーソル）の責務過多、および残存デッドコード（`#miniPlayerSize`、`removeLegacyFrameRules` と `declarativeNetRequest`、`activeTab: 'bookmarks'`、`sidepanel.css` の文字化けコメント等）を指摘。
+
+
+
+## 2026-12-11 10:34:33
+- **内容**: 5項目のUX改善・コード整理およびオールインワン構成の最適化を実施
+- **詳細**:
+  - **ブックマーク管理強化 & モーダル統一**:
+    - `sidepanel.html` / `sidepanel.css` / `sidepanel.js` の `#customModal` を拡張し、`showFormModal`・`showConfirm` を実装。ネイティブの `prompt()` / `confirm()` を廃止。
+    - ブックマーク追加時の保存先フォルダ選択（直近選択フォルダ `lastBookmarkFolderId` 記憶）、登録済みアイテムの編集・削除、コンテキストメニューからの「編集」「フォルダ名変更」「すべて新しいタブで開く」、ヘッダーへの「フォルダ一括展開/折りたたみ」を追加。
+  - **ページテキスト取得の品質向上**:
+    - `sidepanel.js` に `serializeNodeToMarkdown` / `convertHtmlToMarkdown` / `estimateTokenCount` を実装し、見出し・強調・絶対URLリンク・コードブロック・ネストリスト・引用・GFMテーブルを保持したMarkdown変換に対応。
+    - `getActivePageData` でページ上の選択範囲優先抽出、および `#summaryPreferMain` チェックボックスによる `article` / `main` / `[role="main"]` 優先抽出・ノイズ除去（`nav`/`header`/`footer`/`aside`等）を実装。
+    - `window.confirm` を廃止し、非ブロッキング案内バー `#summaryNotice` とリアルタイム文字数・概算トークン数表示 `#summaryStats` を追加。
+  - **YouTubeミニプレイヤー強化**:
+    - `content-youtube.js` にドラッグ移動と位置記憶（`miniPlayerPosition`、ビューポート内クランプ＆リサイズ追従）、再生中のみ起動オプション（`miniPlayerOnlyWhenPlaying`）、下部バーでのミュート・音量スライダー・再生速度切替（`0.75x〜2x`）を追加。
+  - **デッドコード・不要権限・コメント整理**:
+    - `manifest.json` から `declarativeNetRequest` 権限を削除し、`background.js` の `removeLegacyFrameRules` と `onStartup` リスナーを削除。
+    - `sidepanel.js` の `#miniPlayerSize` 残存コード、`activeTab: 'bookmarks'` 分岐、および `presenterPanel` の毎度 `iframe` 破棄を削除。
+    - `sidepanel.html` の空 `.window-separator` を削除し、`sidepanel.css` の文字化けコメント修復と未使用CSSクラス（`.clear-btn`, `.pin-badge`, `.collapsible-*`, `.settings-panel*`, `#voiceMode`, `.voice-volume-gauge-*` 等）を削除。
+  - **ツール画面のカテゴリ整理（オールインワン方針）**:
+    - `sidepanel.html` / `sidepanel.js` のツールパネルを YouTube / X (Twitter) / AIチャット / 検索・アドレスバー / プレゼンカーソル の5カテゴリへ整理し、X右サイドバー非表示の動作条件（「サイドパネル表示中のみ有効」）やAIチャット対応サイト数を明記、プレゼンカーソル操作・詳細設定へのショートカットボタンを追加。
+  - **ドキュメント・テスト・検証**:
+    - `README.md` のミニプレイヤーサイズ段数表記（5段階→4段階）と新機能説明を更新。
+    - `tests/security-migration.test.cjs`、`tests/panel-controls.test.cjs` を更新し、`tests/markdown-converter.test.cjs` を新設。
+    - `node --check`（`background.js`, `sidepanel.js`, `content-youtube.js`）および `node --test tests/*.test.cjs` を実行し、全19件のテストがパスすることを確認。
+
+
+
+## 2026-12-11 11:05:11
+- **内容**: 「AIチャット誤送信防止」が機能しない不具合の根本修正
+- **詳細**:
+  - **原因**:
+    1. `content-ai.js` で `event.target` を直接比較していたため、ProseMirror/Quill 等の `contenteditable` 内部の子要素（`<p>` 等）で発火したイベントにマッチしていなかった。
+    2. ChatGPT 等で `stopImmediatePropagation()` が欠落し、サイト側の `keydown` リスナーによる送信を防げていなかった。
+    3. `Shift+Enter` や `keyCode === 229`（IME変換確定）が素の Enter 扱いになっていた。
+    4. リスナーが `document` 登録であり、一部のサイト（`window` capture 側）に先回りされていた。
+    5. 合成 `Shift+Enter` や合成 `Enter` がエディタ側に無視されるケースで、改行（`execCommand('insertLineBreak')`）および送信（送信ボタン直接クリック）の手段が不足していた。
+    6. `perplexity.ai`（wwwなし）が対象外であり、また拡張機能更新直後の既存タブには再注入されていなかった。
+  - **修正内容**:
+    - `manifest.json`: `content-ai.js` の `matches` に `*://perplexity.ai/*` と `*://chat.openai.com/*` を追加。
+    - `content-ai.js`: 二重注入ガード、`window` capture リスナー化、`composedPath()` + `closest()` による編集要素解決、`Shift/Alt` および IME 除外、`textarea` 向け標準改行維持（`stopImmediatePropagation()` のみ）、`contenteditable` 向け `Shift+Enter` + `insertLineBreak` フォールバック、`Ctrl/Cmd+Enter` 時の送信ボタン探索クリック（`disabled` ガード＋未検出時のみ合成 `Enter`）を実装。
+    - `background.js`: `onInstalled` 時に開いている対象AIタブへ `content-ai.js` を自動再注入する処理を追加。
+    - `tests/ai-enter-guard.test.cjs`: ChatGPT / Gemini / DeepSeek / Perplexity / Grok / Claude の各挙動を検証するユニットテストを追加。
+  - **検証**: `node --check` および `node --test tests/*.test.cjs` を実行し、全25件のテストがパスすることを確認。
